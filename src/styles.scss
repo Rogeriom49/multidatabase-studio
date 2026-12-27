@@ -1,0 +1,606 @@
+@use '@angular/material' as mat;
+
+@include mat.core();
+
+html {
+  @include mat.theme((
+    color: (
+      primary: mat.$azure-palette,
+      tertiary: mat.$blue-palette,
+      theme-type: dark,
+    ),
+    typography: (
+      plain-family: ('Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif),
+      brand-family: ('Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif),
+    ),
+    density: -2,
+  ));
+}
+
+// =========================================================================
+// 6 TEMAS HUMANIZADOS (Estética Workstation Nativa: TablePlus / Linear / JetBrains)
+// =========================================================================
+
+html[data-theme='graphite-studio'] {
+  color-scheme: dark;
+  --app-bg: #16171a;
+  --app-surface: #1c1e22;
+  --app-surface-2: #24272c;
+  --app-surface-hover: rgba(255, 255, 255, 0.055);
+  --app-border: rgba(255, 255, 255, 0.075);
+  --app-border-strong: rgba(255, 255, 255, 0.14);
+  --app-text: #e6e8ec;
+  --app-text-muted: #98a0ad;
+  --app-text-subtle: #666e7b;
+  --app-accent: #5b8def;
+  --app-accent-strong: #4676d9;
+  --app-accent-soft: rgba(91, 141, 239, 0.14);
+  --app-success: #4cc38a;
+  --app-success-soft: rgba(76, 195, 138, 0.13);
+  --app-warn: #e5a93c;
+  --app-warn-soft: rgba(229, 169, 60, 0.13);
+  --app-danger: #e56b6f;
+  --app-danger-soft: rgba(229, 107, 111, 0.13);
+  --app-purple: #a78bfa;
+  --app-row-alt: rgba(255, 255, 255, 0.018);
+  --app-row-selected: rgba(91, 141, 239, 0.16);
+  --app-code-bg: #131417;
+
+  --mat-sys-primary: #5b8def;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #243452;
+  --mat-sys-on-primary-container: #dce7fc;
+  --mat-sys-surface: #1c1e22;
+  --mat-sys-surface-container: #1c1e22;
+  --mat-sys-surface-container-low: #16171a;
+  --mat-sys-surface-container-high: #24272c;
+  --mat-sys-surface-container-highest: #2b2f36;
+  --mat-sys-on-surface: #e6e8ec;
+  --mat-sys-on-surface-variant: #98a0ad;
+  --mat-sys-outline: rgba(255, 255, 255, 0.16);
+  --mat-sys-outline-variant: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='espresso-dark'] {
+  color-scheme: dark;
+  --app-bg: #181615;
+  --app-surface: #201d1b;
+  --app-surface-2: #2a2623;
+  --app-surface-hover: rgba(255, 245, 235, 0.055);
+  --app-border: rgba(255, 240, 225, 0.08);
+  --app-border-strong: rgba(255, 240, 225, 0.15);
+  --app-text: #ede8e3;
+  --app-text-muted: #a69b92;
+  --app-text-subtle: #736860;
+  --app-accent: #d97757;
+  --app-accent-strong: #c26243;
+  --app-accent-soft: rgba(217, 119, 87, 0.15);
+  --app-success: #5fb889;
+  --app-success-soft: rgba(95, 184, 137, 0.14);
+  --app-warn: #e0a84c;
+  --app-warn-soft: rgba(224, 168, 76, 0.14);
+  --app-danger: #e06c75;
+  --app-danger-soft: rgba(224, 108, 117, 0.14);
+  --app-purple: #b995e8;
+  --app-row-alt: rgba(255, 245, 235, 0.018);
+  --app-row-selected: rgba(217, 119, 87, 0.17);
+  --app-code-bg: #141211;
+
+  --mat-sys-primary: #d97757;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #4a2a20;
+  --mat-sys-on-primary-container: #fbe2d8;
+  --mat-sys-surface: #201d1b;
+  --mat-sys-surface-container: #201d1b;
+  --mat-sys-surface-container-low: #181615;
+  --mat-sys-surface-container-high: #2a2623;
+  --mat-sys-surface-container-highest: #322d2a;
+  --mat-sys-on-surface: #ede8e3;
+  --mat-sys-on-surface-variant: #a69b92;
+  --mat-sys-outline: rgba(255, 240, 225, 0.16);
+  --mat-sys-outline-variant: rgba(255, 240, 225, 0.08);
+}
+
+html[data-theme='nordic-slate'] {
+  color-scheme: dark;
+  --app-bg: #1c2026;
+  --app-surface: #232830;
+  --app-surface-2: #2c323c;
+  --app-surface-hover: rgba(226, 236, 248, 0.06);
+  --app-border: rgba(226, 236, 248, 0.085);
+  --app-border-strong: rgba(226, 236, 248, 0.16);
+  --app-text: #e4e9f0;
+  --app-text-muted: #9aa5b4;
+  --app-text-subtle: #6b7687;
+  --app-accent: #5eb89b;
+  --app-accent-strong: #479e83;
+  --app-accent-soft: rgba(94, 184, 155, 0.15);
+  --app-success: #5eb89b;
+  --app-success-soft: rgba(94, 184, 155, 0.15);
+  --app-warn: #e0b25c;
+  --app-warn-soft: rgba(224, 178, 92, 0.14);
+  --app-danger: #df6c75;
+  --app-danger-soft: rgba(223, 108, 117, 0.14);
+  --app-purple: #a799e8;
+  --app-row-alt: rgba(255, 255, 255, 0.02);
+  --app-row-selected: rgba(94, 184, 155, 0.17);
+  --app-code-bg: #181c22;
+
+  --mat-sys-primary: #5eb89b;
+  --mat-sys-on-primary: #0f241d;
+  --mat-sys-primary-container: #203d35;
+  --mat-sys-on-primary-container: #d8f3ea;
+  --mat-sys-surface: #232830;
+  --mat-sys-surface-container: #232830;
+  --mat-sys-surface-container-low: #1c2026;
+  --mat-sys-surface-container-high: #2c323c;
+  --mat-sys-surface-container-highest: #343b47;
+  --mat-sys-on-surface: #e4e9f0;
+  --mat-sys-on-surface-variant: #9aa5b4;
+  --mat-sys-outline: rgba(226, 236, 248, 0.17);
+  --mat-sys-outline-variant: rgba(226, 236, 248, 0.085);
+}
+
+html[data-theme='ink-obsidian'] {
+  color-scheme: dark;
+  --app-bg: #111214;
+  --app-surface: #17181c;
+  --app-surface-2: #202228;
+  --app-surface-hover: rgba(255, 255, 255, 0.055);
+  --app-border: rgba(255, 255, 255, 0.08);
+  --app-border-strong: rgba(255, 255, 255, 0.15);
+  --app-text: #eceef2;
+  --app-text-muted: #9398a6;
+  --app-text-subtle: #606573;
+  --app-accent: #9d8df1;
+  --app-accent-strong: #8472e0;
+  --app-accent-soft: rgba(157, 141, 241, 0.16);
+  --app-success: #4cc38a;
+  --app-success-soft: rgba(76, 195, 138, 0.14);
+  --app-warn: #e5a93c;
+  --app-warn-soft: rgba(229, 169, 60, 0.14);
+  --app-danger: #e56b6f;
+  --app-danger-soft: rgba(229, 107, 111, 0.14);
+  --app-purple: #b8abfa;
+  --app-row-alt: rgba(255, 255, 255, 0.02);
+  --app-row-selected: rgba(157, 141, 241, 0.18);
+  --app-code-bg: #0d0e10;
+
+  --mat-sys-primary: #9d8df1;
+  --mat-sys-on-primary: #1a1438;
+  --mat-sys-primary-container: #2e2654;
+  --mat-sys-on-primary-container: #eae6fe;
+  --mat-sys-surface: #17181c;
+  --mat-sys-surface-container: #17181c;
+  --mat-sys-surface-container-low: #111214;
+  --mat-sys-surface-container-high: #202228;
+  --mat-sys-surface-container-highest: #282b33;
+  --mat-sys-on-surface: #eceef2;
+  --mat-sys-on-surface-variant: #9398a6;
+  --mat-sys-outline: rgba(255, 255, 255, 0.16);
+  --mat-sys-outline-variant: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='studio-light'] {
+  color-scheme: light;
+  --app-bg: #ffffff;
+  --app-surface: #f5f6f8;
+  --app-surface-2: #eceef2;
+  --app-surface-hover: rgba(15, 23, 42, 0.048);
+  --app-border: #e5e7eb;
+  --app-border-strong: #d1d5db;
+  --app-text: #18191c;
+  --app-text-muted: #565d6b;
+  --app-text-subtle: #808897;
+  --app-accent: #2563eb;
+  --app-accent-strong: #1d4ed8;
+  --app-accent-soft: rgba(37, 99, 235, 0.1);
+  --app-success: #15803d;
+  --app-success-soft: rgba(21, 128, 61, 0.1);
+  --app-warn: #b45309;
+  --app-warn-soft: rgba(180, 83, 9, 0.1);
+  --app-danger: #dc2626;
+  --app-danger-soft: rgba(220, 38, 38, 0.1);
+  --app-purple: #6d28d9;
+  --app-row-alt: #f9fafb;
+  --app-row-selected: rgba(37, 99, 235, 0.1);
+  --app-code-bg: #f8f9fb;
+
+  --mat-sys-primary: #2563eb;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #dbeafe;
+  --mat-sys-on-primary-container: #1e3a8a;
+  --mat-sys-surface: #ffffff;
+  --mat-sys-surface-container: #f5f6f8;
+  --mat-sys-surface-container-low: #f9fafb;
+  --mat-sys-surface-container-high: #eceef2;
+  --mat-sys-surface-container-highest: #e2e5eb;
+  --mat-sys-on-surface: #18191c;
+  --mat-sys-on-surface-variant: #565d6b;
+  --mat-sys-outline: #cbd2dc;
+  --mat-sys-outline-variant: #e5e7eb;
+}
+
+html[data-theme='linen-paper'] {
+  color-scheme: light;
+  --app-bg: #fdfcf9;
+  --app-surface: #f5f1ea;
+  --app-surface-2: #ebe4d8;
+  --app-surface-hover: rgba(45, 35, 25, 0.05);
+  --app-border: #e6dfd2;
+  --app-border-strong: #d3c8b6;
+  --app-text: #231f1c;
+  --app-text-muted: #61584f;
+  --app-text-subtle: #8c8176;
+  --app-accent: #b45309;
+  --app-accent-strong: #92400e;
+  --app-accent-soft: rgba(180, 83, 9, 0.11);
+  --app-success: #15803d;
+  --app-success-soft: rgba(21, 128, 61, 0.1);
+  --app-warn: #b45309;
+  --app-warn-soft: rgba(180, 83, 9, 0.11);
+  --app-danger: #be123c;
+  --app-danger-soft: rgba(190, 18, 60, 0.1);
+  --app-purple: #6d28d9;
+  --app-row-alt: #f9f6f0;
+  --app-row-selected: rgba(180, 83, 9, 0.11);
+  --app-code-bg: #f8f5ef;
+
+  --mat-sys-primary: #b45309;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #fef3c7;
+  --mat-sys-on-primary-container: #78350f;
+  --mat-sys-surface: #fdfcf9;
+  --mat-sys-surface-container: #f5f1ea;
+  --mat-sys-surface-container-low: #faf7f2;
+  --mat-sys-surface-container-high: #ebe4d8;
+  --mat-sys-surface-container-highest: #e2d9c9;
+  --mat-sys-on-surface: #231f1c;
+  --mat-sys-on-surface-variant: #61584f;
+  --mat-sys-outline: #cabfa9;
+  --mat-sys-outline-variant: #e6dfd2;
+}
+
+// =========================================================================
+// GLOBAL TYPOGRAPHY & NATIVE WORKSTATION FEEL
+// =========================================================================
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  font-family: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--app-border-strong);
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--app-text-subtle);
+}
+
+// Material Surfaces harmonizadas
+.mat-mdc-dialog-surface {
+  background-color: var(--app-surface) !important;
+  color: var(--app-text) !important;
+  border: 1px solid var(--app-border-strong) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38) !important;
+}
+
+.mat-mdc-menu-panel {
+  background-color: var(--app-surface) !important;
+  border: 1px solid var(--app-border-strong) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28) !important;
+}
+
+.mat-mdc-select-panel {
+  background-color: var(--app-surface) !important;
+  border: 1px solid var(--app-border-strong) !important;
+  border-radius: 8px !important;
+}
+
+.mat-mdc-form-field {
+  font-size: 13px !important;
+}
+
+// =========================================================================
+// FONT AWESOME 7 — CENTRALIZAÇÃO GLOBAL E SEM CLIPPING
+// =========================================================================
+
+:root {
+  --fa-display: inline-flex;
+}
+
+.fa-solid,
+.fa-regular,
+.fa-brands {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+// Centralização exata de ícones dentro de botões Angular Material
+.mat-mdc-icon-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+
+  i.fa-solid,
+  i.fa-regular {
+    font-size: 14px;
+    width: 1em;
+    height: 1em;
+  }
+}
+
+.mdc-button .mdc-button__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  i.fa-solid,
+  i.fa-regular {
+    font-size: 13px;
+  }
+}
+
+// =========================================================================
+// DROPDOWNS PADRONIZADOS (mat-select + select nativo com seta Font Awesome)
+// =========================================================================
+
+.mat-mdc-select-arrow-wrapper {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 20px !important;
+  padding-left: 6px;
+  transform: none !important;
+}
+
+.mat-mdc-select-arrow {
+  width: 14px !important;
+  height: 14px !important;
+  color: var(--app-text-muted) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+
+  svg {
+    display: none !important;
+  }
+
+  &::before {
+    content: '\f078';
+    font-family: var(--fa-family-classic, 'Font Awesome 7 Free');
+    font-weight: 900;
+    font-size: 10px;
+    line-height: 1;
+    transition: transform 0.16s ease, color 0.16s ease;
+  }
+}
+
+.mat-mdc-select[aria-expanded='true'] .mat-mdc-select-arrow {
+  color: var(--app-accent) !important;
+
+  &::before {
+    transform: rotate(180deg);
+  }
+}
+
+.fa-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    width: 100%;
+    padding-right: 28px !important;
+    cursor: pointer;
+
+    &:focus {
+      border-color: var(--app-accent) !important;
+    }
+
+    option {
+      background-color: var(--app-surface);
+      color: var(--app-text);
+    }
+  }
+
+  .select-chevron {
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    width: 12px;
+    color: var(--app-text-muted);
+    pointer-events: none;
+    transition: color 0.14s ease;
+  }
+
+  &:hover .select-chevron,
+  &:focus-within .select-chevron {
+    color: var(--app-text);
+  }
+}
+
+// CodeMirror 6 — tipografia editorial e tooltip discreto
+.cm-editor {
+  height: 100%;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete {
+  border: 1px solid var(--app-border-strong) !important;
+  background-color: var(--app-surface) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32) !important;
+  padding: 4px !important;
+  overflow: hidden;
+}
+
+.cm-tooltip-autocomplete > ul {
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace !important;
+  font-size: 12px !important;
+  max-height: 240px !important;
+}
+
+.cm-tooltip-autocomplete > ul > li {
+  padding: 4px 8px !important;
+  border-radius: 5px !important;
+  color: var(--app-text) !important;
+}
+
+.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background-color: var(--app-accent-soft) !important;
+  color: var(--app-text) !important;
+}
+
+.cm-completionDetail {
+  margin-left: 14px !important;
+  font-style: normal !important;
+  font-size: 10.5px !important;
+  color: var(--app-text-muted) !important;
+}
+
+// Engine Badges — discretos, estilo etiqueta tipográfica (sem neon)
+.engine-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 18px;
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+
+  &.fb {
+    background: rgba(217, 119, 87, 0.14);
+    color: #de8564;
+  }
+  &.pg {
+    background: rgba(91, 141, 239, 0.14);
+    color: #6b9bf2;
+  }
+  &.my {
+    background: rgba(224, 168, 76, 0.14);
+    color: #d9a44a;
+  }
+  &.ms {
+    background: rgba(224, 108, 117, 0.14);
+    color: #de757d;
+  }
+}
+
+html[data-theme='studio-light'],
+html[data-theme='linen-paper'] {
+  .engine-badge {
+    &.fb { color: #b45309; background: rgba(180, 83, 9, 0.1); }
+    &.pg { color: #1d4ed8; background: rgba(29, 78, 216, 0.09); }
+    &.my { color: #a16207; background: rgba(161, 98, 7, 0.1); }
+    &.ms { color: #be123c; background: rgba(190, 18, 60, 0.09); }
+  }
+}
+
+// Indicador discreto de ambiente (pontinho + sigla calma)
+.env-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--app-text-subtle);
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  &.prod {
+    color: var(--app-danger);
+    &::before { background: var(--app-danger); }
+  }
+  &.hml {
+    color: var(--app-warn);
+    &::before { background: var(--app-warn); }
+  }
+  &.dev {
+    color: var(--app-text-subtle);
+    &::before { background: var(--app-success); opacity: 0.75; }
+  }
+}
+
+// Alça de redimensionamento de coluna (invisível até hover)
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 3;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    right: 2px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+
+  &:hover::after {
+    background: var(--app-accent);
+  }
+}

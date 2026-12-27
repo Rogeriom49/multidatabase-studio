@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Angular build & cache
+dist/
+.angular/
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local release outputs (distributed via GitHub Releases)
+release/
+
+# Local databases, logs & secrets
+*.db
+*.sqlite
+*.sqlite3
+*.fdb
+*.log
+.env
+.env.*
+*.pem
+*.key
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
