@@ -4,6 +4,7 @@ import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatDialog, MatDialogModule } from "@angular/material/dialog";
+import { MatSnackBar, MatSnackBarModule } from "@angular/material/snack-bar";
 import {
   ENGINE_META,
   type ConnectionProfile,
@@ -11,7 +12,7 @@ import {
 } from "../../models/db.models";
 import { TauriApiService } from "../../services/tauri-api.service";
 import { ThemeService } from "../../services/theme.service";
-import { WorkspaceService } from "../../services/workspace.service";
+import { WorkspaceService, type ConnectionStatus } from "../../services/workspace.service";
 import { FolderDialogComponent } from "../dialogs/folder-dialog.component";
 import { ConnectionDialogComponent } from "../dialogs/connection-dialog.component";
 import { SettingsDialogComponent } from "../dialogs/settings-dialog.component";
@@ -26,6 +27,7 @@ import { ConnectionExplorerComponent } from "./connection-explorer.component";
     MatButtonModule,
     MatTooltipModule,
     MatDialogModule,
+    MatSnackBarModule,
     ConnectionExplorerComponent,
   ],
   template: `
@@ -157,13 +159,18 @@ import { ConnectionExplorerComponent } from "./connection-explorer.component";
         }
 
         @for (conn of connectionsByFolder(parentId); track conn.id) {
+          @let status = workspace.getConnectionStatus(conn.id);
           <div class="conn-block">
-            <div class="tree-row conn-row" [style.padding-left.px]="depth * 14 + 4">
+            <div
+              class="tree-row conn-row"
+              [class.is-connected]="status === 'connected'"
+              [style.padding-left.px]="depth * 14 + 4"
+            >
               <button
                 type="button"
                 class="chev-btn"
-                matTooltip="Expandir objetos (Tabelas, Campos, Procedures, Triggers, Dependências)"
-                (click)="toggleConnectionExplorer(conn.id)"
+                matTooltip="Expandir / recolher objetos do banco"
+                (click)="toggleConnectionExplorer(conn)"
               >
                 <i
                   class="fa-solid chev"
@@ -176,11 +183,14 @@ import { ConnectionExplorerComponent } from "./connection-explorer.component";
               <button
                 type="button"
                 class="row-main"
-                [title]="conn.name + ' (' + engineMeta[conn.engine].label + ') — ' + conn.host + ':' + conn.port + '/' + conn.database_name"
-                (click)="workspace.openTab(conn, 'sql')"
+                [title]="connectionTooltip(conn, status)"
+                (click)="toggleConnectionExplorer(conn)"
               >
-                <span class="engine-badge" [class]="engineMeta[conn.engine].badgeClass">
-                  {{ engineMeta[conn.engine].short }}
+                <span class="engine-badge-wrap" [matTooltip]="statusLabel(conn.id, status)">
+                  <span class="engine-badge" [class]="engineMeta[conn.engine].badgeClass">
+                    {{ engineMeta[conn.engine].short }}
+                  </span>
+                  <span class="conn-status-dot" [class]="status"></span>
                 </span>
                 <div class="conn-info">
                   <div class="conn-top">
@@ -193,14 +203,43 @@ import { ConnectionExplorerComponent } from "./connection-explorer.component";
                 </div>
               </button>
 
-              <div class="row-actions">
+              <div class="conn-primary-actions">
                 <button
                   type="button"
-                  matTooltip="Abrir Editor SQL"
-                  (click)="workspace.openTab(conn, 'sql')"
+                  class="conn-action-btn"
+                  [class.connected]="status === 'connected'"
+                  [class.connecting]="status === 'connecting'"
+                  [class.error]="status === 'error'"
+                  [disabled]="status === 'connecting'"
+                  [matTooltip]="
+                    status === 'connected'
+                      ? 'Desconectar do banco'
+                      : status === 'connecting'
+                        ? 'Conectando...'
+                        : 'Conectar ao banco'
+                  "
+                  (click)="toggleConnect(conn, $event)"
+                >
+                  @if (status === 'connecting') {
+                    <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  } @else if (status === 'connected') {
+                    <i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i>
+                  } @else {
+                    <i class="fa-solid fa-plug" aria-hidden="true"></i>
+                  }
+                </button>
+
+                <button
+                  type="button"
+                  class="conn-action-btn sql-open-btn"
+                  matTooltip="Abrir novo Editor SQL em branco"
+                  (click)="openBlankSqlEditor(conn, $event)"
                 >
                   <i class="fa-solid fa-terminal" aria-hidden="true"></i>
                 </button>
+              </div>
+
+              <div class="row-actions conn-extra-actions">
                 <button
                   type="button"
                   matTooltip="Monitoramento de Saúde & Sessões"
@@ -438,7 +477,113 @@ import { ConnectionExplorerComponent } from "./connection-explorer.component";
         .row-actions {
           opacity: 1;
         }
+
+        .conn-extra-actions {
+          display: flex;
+        }
       }
+    }
+
+    .engine-badge-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-shrink: 0;
+    }
+
+    .conn-status-dot {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1.5px solid var(--app-surface);
+      background: var(--app-text-subtle);
+      transition: background 0.16s ease, box-shadow 0.16s ease;
+
+      &.connected {
+        background: var(--app-success);
+        box-shadow: 0 0 0 1px var(--app-success-soft);
+      }
+
+      &.connecting {
+        background: var(--app-warn);
+        animation: pulse-dot 1s ease-in-out infinite;
+      }
+
+      &.error {
+        background: var(--app-danger);
+      }
+
+      &.disconnected {
+        background: var(--app-surface-2);
+        border-color: var(--app-text-subtle);
+      }
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .conn-primary-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      margin-left: 4px;
+    }
+
+    .conn-action-btn {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--app-text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+
+      i {
+        font-size: 11.5px;
+      }
+
+      &:hover:not(:disabled) {
+        background: var(--app-surface-2);
+        color: var(--app-accent);
+      }
+
+      &.connected {
+        color: var(--app-success);
+
+        &:hover:not(:disabled) {
+          background: var(--app-danger-soft);
+          color: var(--app-danger);
+        }
+      }
+
+      &.connecting {
+        color: var(--app-warn);
+        cursor: wait;
+      }
+
+      &.error {
+        color: var(--app-danger);
+      }
+
+      &.sql-open-btn:hover:not(:disabled) {
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+      }
+    }
+
+    .conn-extra-actions {
+      display: none;
+      margin-left: 1px;
     }
 
     .chev-btn {
@@ -647,6 +792,7 @@ export class SidebarComponent {
   readonly themeService = inject(ThemeService);
   private readonly api = inject(TauriApiService);
   private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
 
   readonly engineMeta = ENGINE_META;
   readonly search = signal("");
@@ -684,8 +830,73 @@ export class SidebarComponent {
     this.expandedFolders.update((m) => ({ ...m, [id]: !(m[id] ?? true) }));
   }
 
-  toggleConnectionExplorer(id: string): void {
-    this.expandedConns.update((m) => ({ ...m, [id]: !m[id] }));
+  statusLabel(connId: string, status: ConnectionStatus): string {
+    switch (status) {
+      case "connected":
+        return "Conectado";
+      case "connecting":
+        return "Conectando...";
+      case "error":
+        return `Erro: ${this.workspace.getConnectionError(connId) || "falha ao conectar"}`;
+      default:
+        return "Desconectado";
+    }
+  }
+
+  connectionTooltip(conn: ConnectionProfile, status: ConnectionStatus): string {
+    return `${conn.name} (${this.engineMeta[conn.engine].label}) — ${conn.host}:${conn.port}/${conn.database_name} [${this.statusLabel(conn.id, status)}]`;
+  }
+
+  async toggleConnect(conn: ConnectionProfile, event: MouseEvent): Promise<void> {
+    event.stopPropagation();
+    const status = this.workspace.getConnectionStatus(conn.id);
+    if (status === "connected") {
+      await this.workspace.disconnectDatabase(conn.id);
+      this.expandedConns.update((m) => ({ ...m, [conn.id]: false }));
+      this.snackBar.open(`Desconectado de "${conn.name}".`, "OK", { duration: 2000 });
+      return;
+    }
+
+    const res = await this.workspace.connectDatabase(conn);
+    if (res.ok) {
+      this.expandedConns.update((m) => ({ ...m, [conn.id]: true }));
+      const ms = res.latencyMs !== undefined ? ` (${res.latencyMs} ms)` : "";
+      this.snackBar.open(`Conectado a "${conn.name}"${ms}.`, "OK", { duration: 2200 });
+    } else {
+      this.snackBar.open(
+        `Erro ao conectar em "${conn.name}": ${res.error || "verifique host e credenciais"}`,
+        "OK",
+        { duration: 4000 },
+      );
+    }
+  }
+
+  async toggleConnectionExplorer(conn: ConnectionProfile): Promise<void> {
+    const isOpen = !!this.expandedConns()[conn.id];
+    if (isOpen) {
+      this.expandedConns.update((m) => ({ ...m, [conn.id]: false }));
+      return;
+    }
+
+    const status = this.workspace.getConnectionStatus(conn.id);
+    if (status !== "connected") {
+      const res = await this.workspace.connectDatabase(conn);
+      if (!res.ok) {
+        this.snackBar.open(
+          `Erro ao conectar em "${conn.name}": ${res.error || "verifique host e credenciais"}`,
+          "OK",
+          { duration: 4000 },
+        );
+        return;
+      }
+    }
+
+    this.expandedConns.update((m) => ({ ...m, [conn.id]: true }));
+  }
+
+  openBlankSqlEditor(conn: ConnectionProfile, event: MouseEvent): void {
+    event.stopPropagation();
+    this.workspace.openTab(conn, "sql", "");
   }
 
   envClass(tag: string): string {

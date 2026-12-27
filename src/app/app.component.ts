@@ -52,6 +52,16 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
                 </button>
               </div>
             }
+            @if (workspace.activeConnection(); as activeConn) {
+              <button
+                type="button"
+                class="new-tab-btn"
+                [matTooltip]="'Novo Editor SQL em branco em ' + activeConn.name + ' (' + settings.shortcuts().new_sql_tab + ')'"
+                (click)="workspace.openTab(activeConn, 'sql', '')"
+              >
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              </button>
+            }
           </div>
 
           <div class="top-right-controls">
@@ -109,14 +119,14 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
                   <div class="hub-section-label">Suas conexões</div>
                   <div class="quick-list">
                     @for (conn of workspace.connections(); track conn.id) {
+                      @let status = workspace.getConnectionStatus(conn.id);
                       <div class="quick-row">
-                        <button
-                          type="button"
-                          class="quick-main"
-                          (click)="workspace.openTab(conn, 'sql')"
-                        >
-                          <span class="engine-badge" [class]="engineMeta[conn.engine].badgeClass">
-                            {{ engineMeta[conn.engine].short }}
+                        <div class="quick-main">
+                          <span class="engine-badge-wrap">
+                            <span class="engine-badge" [class]="engineMeta[conn.engine].badgeClass">
+                              {{ engineMeta[conn.engine].short }}
+                            </span>
+                            <span class="hub-status-dot" [class]="status"></span>
                           </span>
                           <div class="quick-info">
                             <div class="quick-name">
@@ -129,21 +139,40 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
                               {{ conn.host }}:{{ conn.port }} · {{ conn.database_name }}
                             </div>
                           </div>
-                        </button>
+                        </div>
 
                         <div class="quick-actions">
                           <button
                             type="button"
                             class="ghost-action"
-                            (click)="workspace.openTab(conn, 'sql')"
+                            [class.connected-btn]="status === 'connected'"
+                            [disabled]="status === 'connecting'"
+                            (click)="toggleHubConnect(conn)"
                           >
-                            SQL
+                            @if (status === 'connecting') {
+                              <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                            } @else if (status === 'connected') {
+                              <i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i>
+                              Desconectar
+                            } @else {
+                              <i class="fa-solid fa-plug" aria-hidden="true"></i>
+                              Conectar
+                            }
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost-action"
+                            (click)="workspace.openTab(conn, 'sql', '')"
+                          >
+                            <i class="fa-solid fa-terminal" aria-hidden="true"></i>
+                            Editor SQL
                           </button>
                           <button
                             type="button"
                             class="ghost-action"
                             (click)="workspace.openTab(conn, 'health')"
                           >
+                            <i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>
                             Monitor
                           </button>
                         </div>
@@ -208,6 +237,32 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
       gap: 2px;
       overflow-x: auto;
       height: 100%;
+    }
+
+    .new-tab-btn {
+      align-self: center;
+      width: 26px;
+      height: 26px;
+      margin-left: 4px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--app-text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+
+      i {
+        font-size: 11px;
+      }
+
+      &:hover {
+        background: var(--app-surface-2);
+        color: var(--app-accent);
+      }
     }
 
     .tab-item {
@@ -416,12 +471,42 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
       display: flex;
       align-items: center;
       gap: 11px;
-      border: none;
-      background: transparent;
       color: var(--app-text);
       text-align: left;
-      cursor: pointer;
       padding: 0;
+    }
+
+    .engine-badge-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-shrink: 0;
+    }
+
+    .hub-status-dot {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1.5px solid var(--app-surface);
+      background: var(--app-surface-2);
+
+      &.connected {
+        background: var(--app-success);
+      }
+
+      &.connecting {
+        background: var(--app-warn);
+      }
+
+      &.error {
+        background: var(--app-danger);
+      }
+
+      &.disconnected {
+        border-color: var(--app-text-subtle);
+      }
     }
 
     .quick-info {
@@ -454,6 +539,9 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
     }
 
     .ghost-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       padding: 4px 10px;
       border-radius: 6px;
       border: 1px solid var(--app-border-strong);
@@ -463,9 +551,24 @@ import { ConnectionDialogComponent } from "./components/dialogs/connection-dialo
       font-weight: 500;
       cursor: pointer;
 
-      &:hover {
+      i {
+        font-size: 11px;
+      }
+
+      &:hover:not(:disabled) {
         background: var(--app-surface-2);
         color: var(--app-text);
+      }
+
+      &.connected-btn {
+        border-color: var(--app-success);
+        color: var(--app-success);
+
+        &:hover:not(:disabled) {
+          border-color: var(--app-danger);
+          background: var(--app-danger-soft);
+          color: var(--app-danger);
+        }
       }
     }
 
@@ -518,6 +621,14 @@ export class AppComponent implements OnInit {
         event.preventDefault();
         this.workspace.openTab(targetConn, "sql");
       }
+    }
+  }
+
+  async toggleHubConnect(conn: ConnectionProfile): Promise<void> {
+    if (this.workspace.getConnectionStatus(conn.id) === "connected") {
+      await this.workspace.disconnectDatabase(conn.id);
+    } else {
+      await this.workspace.connectDatabase(conn);
     }
   }
 

@@ -237,6 +237,57 @@ pub async fn test_connection_by_id(
 }
 
 #[tauri::command]
+pub async fn connect_database(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> AppResult<ConnectionTestResult> {
+    let cfg = state.storage.resolve_connection(&connection_id)?;
+    match state.sessions.get_or_open_admin(&cfg).await {
+        Ok(adapter) => {
+            let latency = adapter.ping().await.ok();
+            let version = adapter.server_version().await.ok();
+            Ok(ConnectionTestResult {
+                success: true,
+                latency_ms: latency,
+                server_version: version,
+                error: None,
+            })
+        }
+        Err(err) => Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: None,
+            server_version: None,
+            error: Some(explain_native_error(
+                cfg.profile.engine.as_str(),
+                &err.to_string(),
+                None,
+            )),
+        }),
+    }
+}
+
+#[tauri::command]
+pub async fn disconnect_database(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> AppResult<()> {
+    state.sessions.invalidate_connection(&connection_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_app_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.80, 1.40)
+    } else {
+        1.0
+    };
+    window
+        .set_zoom(clamped)
+        .map_err(|e| format!("Falha ao ajustar escala da interface: {e}"))
+}
+
+#[tauri::command]
 pub async fn test_connection_input(
     state: State<'_, AppState>,
     input: SaveConnectionInput,
@@ -463,7 +514,13 @@ pub async fn analyze_sql_online(
 ) -> AppResult<AnalysisReport> {
     let cfg = state.storage.resolve_connection(&connection_id)?;
     let adapter = state.sessions.get_or_open_tab(&tab_id, &cfg).await?;
-    Ok(analyze_hybrid(adapter, &sql).await)
+    let mut report = analyze_hybrid(adapter, &sql).await;
+    if let Some(ref mut impact) = report.impact {
+        if let Ok(history) = state.storage.list_query_history(&connection_id, 60) {
+            impact.history_hint = crate::analyzer::impact_estimator::build_history_hint(&sql, &history);
+        }
+    }
+    Ok(report)
 }
 
 #[tauri::command]

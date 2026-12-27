@@ -23,6 +23,7 @@ import type {
   SessionInfo,
 } from "../../models/db.models";
 import { TauriApiService } from "../../services/tauri-api.service";
+import { WorkspaceService } from "../../services/workspace.service";
 import { ColumnResizer } from "../../utils/column-resizer";
 import { ConfirmDangerDialogComponent } from "../dialogs/confirm-danger-dialog.component";
 import { SourceViewerDialogComponent } from "../dialogs/source-viewer-dialog.component";
@@ -866,6 +867,7 @@ export class HealthMonitorComponent implements OnInit, OnChanges, OnDestroy {
   @Input({ required: true }) connection!: ConnectionProfile;
 
   private readonly api = inject(TauriApiService);
+  private readonly workspace = inject(WorkspaceService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -977,6 +979,7 @@ export class HealthMonitorComponent implements OnInit, OnChanges, OnDestroy {
     this.loading.set(true);
     try {
       const data = await this.api.fetchHealthSnapshot(this.connection.id);
+      this.workspace.markConnected(this.connection.id);
       this.snapshot.set(data);
       this.error.set(null);
     } catch (err) {

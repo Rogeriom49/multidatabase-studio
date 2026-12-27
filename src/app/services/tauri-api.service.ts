@@ -99,6 +99,18 @@ export class TauriApiService {
     return invoke<ConnectionTestResult>("test_connection_input", { input });
   }
 
+  connectDatabase(connectionId: string): Promise<ConnectionTestResult> {
+    return invoke<ConnectionTestResult>("connect_database", { connectionId });
+  }
+
+  disconnectDatabase(connectionId: string): Promise<void> {
+    return invoke<void>("disconnect_database", { connectionId });
+  }
+
+  setAppZoom(scale: number): Promise<void> {
+    return invoke<void>("set_app_zoom", { scale });
+  }
+
   openTabSession(tabId: string, connectionId: string): Promise<string> {
     return invoke<string>("open_tab_session", { tabId, connectionId });
   }

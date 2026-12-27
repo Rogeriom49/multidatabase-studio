@@ -1,12 +1,13 @@
 import { Injectable, computed, inject, signal } from "@angular/core";
-import {
-  ENGINE_META,
-  type ConnectionProfile,
-  type FolderRecord,
-  type TabViewMode,
-  type WorkspaceTab,
+import type {
+  ConnectionProfile,
+  FolderRecord,
+  TabViewMode,
+  WorkspaceTab,
 } from "../models/db.models";
 import { TauriApiService } from "./tauri-api.service";
+
+export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
 @Injectable({ providedIn: "root" })
 export class WorkspaceService {
@@ -16,6 +17,9 @@ export class WorkspaceService {
   readonly connections = signal<ConnectionProfile[]>([]);
   readonly isLoadingTree = signal(false);
   readonly treeError = signal<string | null>(null);
+
+  readonly connectionStates = signal<Record<string, ConnectionStatus>>({});
+  readonly connectionErrors = signal<Record<string, string | null>>({});
 
   readonly tabs = signal<WorkspaceTab[]>([]);
   readonly activeTabId = signal<string | null>(null);
@@ -71,7 +75,7 @@ export class WorkspaceService {
       connectionId: connection.id,
       title: customTitle ?? `${connection.name}${suffix}`,
       viewMode,
-      sql: initialSql ?? ENGINE_META[connection.engine].sampleQuery,
+      sql: initialSql ?? "",
       resultPage: null,
       analysis: null,
       isRunning: false,
@@ -124,5 +128,50 @@ export class WorkspaceService {
 
   getConnectionById(id: string): ConnectionProfile | undefined {
     return this.connections().find((c) => c.id === id);
+  }
+
+  getConnectionStatus(id: string): ConnectionStatus {
+    return this.connectionStates()[id] ?? "disconnected";
+  }
+
+  getConnectionError(id: string): string | null {
+    return this.connectionErrors()[id] ?? null;
+  }
+
+  markConnected(id: string): void {
+    this.connectionStates.update((m) => ({ ...m, [id]: "connected" }));
+    this.connectionErrors.update((m) => ({ ...m, [id]: null }));
+  }
+
+  async connectDatabase(
+    conn: ConnectionProfile,
+  ): Promise<{ ok: boolean; latencyMs?: number; error?: string }> {
+    this.connectionStates.update((m) => ({ ...m, [conn.id]: "connecting" }));
+    this.connectionErrors.update((m) => ({ ...m, [conn.id]: null }));
+    try {
+      const res = await this.api.connectDatabase(conn.id);
+      if (res.success) {
+        this.connectionStates.update((m) => ({ ...m, [conn.id]: "connected" }));
+        return { ok: true, latencyMs: res.latency_ms ?? undefined };
+      }
+      const msg = res.error?.explanation || res.error?.raw_message || "Falha ao conectar.";
+      this.connectionStates.update((m) => ({ ...m, [conn.id]: "error" }));
+      this.connectionErrors.update((m) => ({ ...m, [conn.id]: msg }));
+      return { ok: false, error: msg };
+    } catch (err) {
+      const msg = String(err);
+      this.connectionStates.update((m) => ({ ...m, [conn.id]: "error" }));
+      this.connectionErrors.update((m) => ({ ...m, [conn.id]: msg }));
+      return { ok: false, error: msg };
+    }
+  }
+
+  async disconnectDatabase(connectionId: string): Promise<void> {
+    try {
+      await this.api.disconnectDatabase(connectionId);
+    } finally {
+      this.connectionStates.update((m) => ({ ...m, [connectionId]: "disconnected" }));
+      this.connectionErrors.update((m) => ({ ...m, [connectionId]: null }));
+    }
   }
 }

@@ -68,12 +68,21 @@ pub struct QueryResultPage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableStorageHint {
+    pub table_name: String,
+    pub approx_rows: Option<u64>,
+    pub pointer_pages: u64,
+    pub full_scan: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrepareInspectResult {
     pub valid: bool,
     pub plan_text: Option<String>,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
     pub result_columns: Vec<ColumnMeta>,
+    pub table_hints: Vec<TableStorageHint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -20,7 +20,8 @@ import {
   indentLess,
   indentMore,
 } from "@codemirror/commands";
-import { indentUnit } from "@codemirror/language";
+import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
+import { tags as t } from "@lezer/highlight";
 import {
   acceptCompletion,
   autocompletion,
@@ -30,11 +31,13 @@ import {
 import { MSSQL, MySQL, PostgreSQL, StandardSQL, sql as sqlLang } from "@codemirror/lang-sql";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { setDiagnostics, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
+import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatTabsModule } from "@angular/material/tabs";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
 import { MatDialog, MatDialogModule } from "@angular/material/dialog";
+import { MatSnackBar, MatSnackBarModule } from "@angular/material/snack-bar";
 import type {
   ColumnSchema,
   ConnectionProfile,
@@ -49,12 +52,20 @@ import { SettingsService, comboToCodeMirrorKey } from "../../services/settings.s
 import { ThemeService } from "../../services/theme.service";
 import { WorkspaceService } from "../../services/workspace.service";
 import { createSqlCompletionSource } from "../../utils/sql-autocomplete";
+import {
+  COPY_LANGUAGES,
+  formatSqlForLanguage,
+  loadSavedCopyLanguage,
+  saveCopyLanguage,
+  type CopyLanguageId,
+} from "../../utils/sql-code-export";
 import { formatSql } from "../../utils/sql-formatter";
 import {
   extractSqlParams,
   type SqlParamEntry,
   type SqlParamValueType,
 } from "../../utils/sql-params";
+import { splitSqlStatements } from "../../utils/sql-statement-selector";
 import { ConfirmDangerDialogComponent } from "../dialogs/confirm-danger-dialog.component";
 import { SqlParamsDialogComponent } from "../dialogs/sql-params-dialog.component";
 import { ResultGridComponent } from "../results/result-grid.component";
@@ -100,15 +111,33 @@ const lightEditorTheme = EditorView.theme(
   { dark: false },
 );
 
+const lightSqlHighlightStyle = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword], color: "#1d4ed8", fontWeight: "600" },
+  { tag: [t.string, t.special(t.string)], color: "#15803d" },
+  { tag: [t.number, t.integer, t.float], color: "#b45309" },
+  { tag: [t.bool, t.null, t.atom], color: "#b91c1c", fontWeight: "600" },
+  { tag: [t.typeName, t.standard(t.name)], color: "#0369a1" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "#0f766e" },
+  { tag: [t.special(t.variableName), t.labelName, t.variableName], color: "#7c3aed" },
+  { tag: [t.propertyName, t.name], color: "#1e293b" },
+  { tag: [t.operator, t.compareOperator, t.logicOperator], color: "#334155", fontWeight: "500" },
+  { tag: [t.punctuation, t.paren, t.squareBracket, t.separator], color: "#64748b" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "#6b7280", fontStyle: "italic" },
+]);
+
+const lightEditorExtension = [lightEditorTheme, syntaxHighlighting(lightSqlHighlightStyle)];
+
 @Component({
   selector: "app-sql-workspace",
   standalone: true,
   imports: [
+    FormsModule,
     MatButtonModule,
     MatTabsModule,
     MatTooltipModule,
     MatProgressSpinnerModule,
     MatDialogModule,
+    MatSnackBarModule,
     ResultGridComponent,
   ],
   template: `
@@ -121,7 +150,13 @@ const lightEditorTheme = EditorView.theme(
             class="run-btn"
             [class.prod-run]="isProd"
             [disabled]="tab.isRunning"
-            [matTooltip]="'Executar SQL (' + settings.shortcuts().execute_sql + ')'"
+            [matTooltip]="
+              (hasSelection() ? 'Executar trecho selecionado' : 'Executar SQL') +
+              ' (' +
+              settings.shortcuts().execute_sql +
+              ')'
+            "
+            (mousedown)="$event.preventDefault()"
             (click)="handleRunClick()"
           >
             @if (tab.isRunning) {
@@ -129,7 +164,7 @@ const lightEditorTheme = EditorView.theme(
             } @else {
               <i class="fa-solid fa-play" aria-hidden="true"></i>
             }
-            Executar
+            {{ hasSelection() ? 'Executar Seleção' : 'Executar' }}
           </button>
 
           <button
@@ -137,10 +172,13 @@ const lightEditorTheme = EditorView.theme(
             class="tool-btn"
             [disabled]="tab.isAnalyzing"
             [matTooltip]="
-              'Validar sintaxe, objetos, tipos e plano via PREPARE sem executar (' +
+              (hasSelection()
+                ? 'Validar seleção via PREPARE sem executar ('
+                : 'Validar sintaxe, objetos, tipos e plano via PREPARE sem executar (') +
               settings.shortcuts().validate_sql +
               ')'
             "
+            (mousedown)="$event.preventDefault()"
             (click)="handleOnlineValidate()"
           >
             @if (tab.isAnalyzing) {
@@ -155,6 +193,7 @@ const lightEditorTheme = EditorView.theme(
             type="button"
             class="tool-btn"
             [matTooltip]="'Formatar e indentar SQL (' + settings.shortcuts().format_sql + ')'"
+            (mousedown)="$event.preventDefault()"
             (click)="handleFormatSql()"
           >
             <i class="fa-solid fa-align-left" aria-hidden="true"></i>
@@ -182,6 +221,35 @@ const lightEditorTheme = EditorView.theme(
             <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
             Histórico
           </button>
+
+          <span class="sep"></span>
+
+          <div class="copy-lang-group">
+            <div class="fa-select-wrap lang-select-wrap">
+              <select
+                class="lang-select"
+                [ngModel]="copyLanguage()"
+                (ngModelChange)="onCopyLanguageChange($event)"
+                title="Linguagem alvo para copiar a query formatada"
+              >
+                @for (lang of copyLanguages; track lang.id) {
+                  <option [value]="lang.id">{{ lang.label }}</option>
+                }
+              </select>
+              <i class="fa-solid fa-chevron-down select-chevron" aria-hidden="true"></i>
+            </div>
+
+            <button
+              type="button"
+              class="tool-btn copy-code-btn"
+              [matTooltip]="'Copiar query formatada para ' + currentCopyLanguageLabel + ' (usa a seleção se houver)'"
+              (mousedown)="$event.preventDefault()"
+              (click)="handleCopyForLanguage()"
+            >
+              <i class="fa-regular fa-copy" aria-hidden="true"></i>
+              Copiar
+            </button>
+          </div>
         </div>
 
         <div class="toolbar-group">
@@ -190,6 +258,19 @@ const lightEditorTheme = EditorView.theme(
               <span class="prod-dot"></span>
               Produção
             </span>
+          }
+
+          @if (tab.analysis?.impact; as imp) {
+            <button
+              type="button"
+              class="impact-pill"
+              [class]="imp.level"
+              (click)="selectedBottomTab.set(2)"
+              [matTooltip]="'Impacto estimado: ' + imp.label + ' (' + imp.score + '/100) — Clique para ver detalhes no Plano de Execução'"
+            >
+              <i class="fa-solid fa-gauge-high" aria-hidden="true"></i>
+              Impacto: {{ imp.label }}
+            </button>
           }
 
           <button
@@ -256,7 +337,7 @@ const lightEditorTheme = EditorView.theme(
                   } @else if (tab.resultPage) {
                     <app-result-grid
                       [page]="tab.resultPage"
-                      [sourceSql]="tab.sql"
+                      [sourceSql]="lastExecutedSql() || tab.sql"
                       [loadingPage]="loadingPage()"
                       (pageChange)="onChangePage($event)"
                     ></app-result-grid>
@@ -324,14 +405,101 @@ const lightEditorTheme = EditorView.theme(
               </mat-tab>
 
               <!-- ABA 3: PLANO DE EXECUÇÃO -->
-              <mat-tab label="Plano de Execução">
+              <mat-tab>
+                <ng-template mat-tab-label>
+                  <span>Plano de Execução</span>
+                  @if (tab.analysis?.impact; as imp) {
+                    <span class="tab-badge" [class]="'impact-' + imp.level">
+                      {{ imp.label }}
+                    </span>
+                  } @else if (tab.analysis?.plan_text) {
+                    <span class="tab-badge ok">OK</span>
+                  }
+                </ng-template>
                 <div class="tab-panel scroll-pad">
+                  @if (tab.analysis?.impact; as imp) {
+                    <div class="impact-card" [class]="imp.level">
+                      <div class="impact-top">
+                        <div class="impact-title-row">
+                          <span class="impact-badge" [class]="imp.level">
+                            <i class="fa-solid fa-gauge-high" aria-hidden="true"></i>
+                            Impacto {{ imp.label }}
+                          </span>
+                          <span class="impact-summary">{{ imp.summary }}</span>
+                        </div>
+                        <div class="impact-score-wrap">
+                          <span class="score-num">{{ imp.score }}/100</span>
+                          <div class="score-bar">
+                            <div class="score-fill" [class]="imp.level" [style.width.%]="imp.score"></div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="impact-metrics">
+                        @if (imp.estimated_cost !== null) {
+                          <span class="metric-chip">
+                            <span class="mc-label">Custo estimado</span>
+                            <strong>{{ imp.estimated_cost.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}</strong>
+                          </span>
+                        }
+                        @if (imp.estimated_rows !== null) {
+                          <span class="metric-chip">
+                            <span class="mc-label">Linhas estimadas</span>
+                            <strong>~{{ imp.estimated_rows.toLocaleString('pt-BR') }}</strong>
+                          </span>
+                        }
+                        <span class="metric-chip" [class.warn]="imp.full_scan_count > 0">
+                          <span class="mc-label">Full Scans</span>
+                          <strong>{{ imp.full_scan_count }}</strong>
+                        </span>
+                        <span class="metric-chip" [class.warn]="imp.sort_count > 0">
+                          <span class="mc-label">Sorts</span>
+                          <strong>{{ imp.sort_count }}</strong>
+                        </span>
+                        @if (imp.nested_loop_count > 0) {
+                          <span class="metric-chip">
+                            <span class="mc-label">Nested Loops</span>
+                            <strong>{{ imp.nested_loop_count }}</strong>
+                          </span>
+                        }
+                        @for (th of imp.table_hints; track th.table_name) {
+                          <span class="metric-chip" [class.warn]="th.full_scan">
+                            <span class="mc-label">{{ th.table_name }}</span>
+                            <strong>
+                              {{
+                                th.approx_rows !== null
+                                  ? '~' + th.approx_rows.toLocaleString('pt-BR') + ' reg.'
+                                  : th.pointer_pages + ' pág. pont.'
+                              }}
+                              {{ th.full_scan ? '(Full Scan)' : '(Índice)' }}
+                            </strong>
+                          </span>
+                        }
+                      </div>
+
+                      @if (imp.factors.length > 0) {
+                        <ul class="impact-factors">
+                          @for (f of imp.factors; track $index) {
+                            <li>{{ f }}</li>
+                          }
+                        </ul>
+                      }
+
+                      @if (imp.history_hint) {
+                        <div class="impact-history">
+                          <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                          <span>{{ imp.history_hint }}</span>
+                        </div>
+                      }
+                    </div>
+                  }
+
                   @if (tab.analysis?.plan_text; as plan) {
                     <pre class="plan-box">{{ plan }}</pre>
-                  } @else {
+                  } @else if (!tab.analysis?.impact) {
                     <div class="empty-hint">
-                      Clique em <strong>Validar no Banco (PREPARE)</strong> para inspecionar o plano
-                      de execução sem executar a query.
+                      Clique em <strong>Validar (PREPARE)</strong> para inspecionar o plano de
+                      execução e estimar o impacto sem executar a query.
                     </div>
                   }
                 </div>
@@ -521,6 +689,35 @@ const lightEditorTheme = EditorView.theme(
       margin: 0 2px;
     }
 
+    .copy-lang-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .lang-select-wrap {
+      .lang-select {
+        height: 28px;
+        padding: 0 28px 0 9px;
+        border-radius: 6px;
+        border: 1px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font-size: 11.5px;
+        font-weight: 500;
+        outline: none;
+        transition: border-color 0.12s ease, background 0.12s ease;
+
+        &:hover {
+          background: var(--app-surface-hover);
+        }
+      }
+    }
+
+    .copy-code-btn {
+      padding: 0 9px;
+    }
+
     .prod-pill {
       display: inline-flex;
       align-items: center;
@@ -537,6 +734,49 @@ const lightEditorTheme = EditorView.theme(
         height: 6px;
         border-radius: 50%;
         background: var(--app-danger);
+      }
+    }
+
+    .impact-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--app-border);
+      background: transparent;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+
+      i {
+        font-size: 11.5px;
+      }
+
+      &.low {
+        color: var(--app-success);
+        background: var(--app-success-soft);
+        border-color: transparent;
+      }
+      &.moderate {
+        color: var(--app-accent);
+        background: var(--app-accent-soft);
+        border-color: transparent;
+      }
+      &.high {
+        color: var(--app-warn);
+        background: var(--app-warn-soft);
+        border-color: transparent;
+      }
+      &.critical {
+        color: var(--app-danger);
+        background: var(--app-danger-soft);
+        border-color: transparent;
+      }
+
+      &:hover {
+        filter: brightness(1.08);
       }
     }
 
@@ -678,6 +918,166 @@ const lightEditorTheme = EditorView.theme(
         background: var(--app-danger-soft);
         color: var(--app-danger);
       }
+
+      &.ok,
+      &.impact-low {
+        background: var(--app-success-soft);
+        color: var(--app-success);
+      }
+
+      &.impact-moderate {
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+      }
+
+      &.impact-high {
+        background: var(--app-warn-soft);
+        color: var(--app-warn);
+      }
+
+      &.impact-critical {
+        background: var(--app-danger-soft);
+        color: var(--app-danger);
+      }
+    }
+
+    .impact-card {
+      margin-bottom: 12px;
+      padding: 12px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--app-border-strong);
+      background: var(--app-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+
+      &.low { border-left: 3px solid var(--app-success); }
+      &.moderate { border-left: 3px solid var(--app-accent); }
+      &.high { border-left: 3px solid var(--app-warn); }
+      &.critical { border-left: 3px solid var(--app-danger); }
+    }
+
+    .impact-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .impact-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .impact-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+
+      i { font-size: 11.5px; }
+
+      &.low { background: var(--app-success-soft); color: var(--app-success); }
+      &.moderate { background: var(--app-accent-soft); color: var(--app-accent); }
+      &.high { background: var(--app-warn-soft); color: var(--app-warn); }
+      &.critical { background: var(--app-danger-soft); color: var(--app-danger); }
+    }
+
+    .impact-summary {
+      font-size: 12px;
+      color: var(--app-text);
+    }
+
+    .impact-score-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .score-num {
+        font-family: 'JetBrains Mono', Consolas, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--app-text-muted);
+      }
+
+      .score-bar {
+        width: 84px;
+        height: 6px;
+        border-radius: 99px;
+        background: var(--app-surface-2);
+        overflow: hidden;
+      }
+
+      .score-fill {
+        height: 100%;
+        border-radius: 99px;
+
+        &.low { background: var(--app-success); }
+        &.moderate { background: var(--app-accent); }
+        &.high { background: var(--app-warn); }
+        &.critical { background: var(--app-danger); }
+      }
+    }
+
+    .impact-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--app-border);
+      background: var(--app-bg);
+      font-size: 11px;
+      color: var(--app-text);
+
+      .mc-label {
+        color: var(--app-text-muted);
+      }
+
+      strong {
+        font-family: 'JetBrains Mono', Consolas, monospace;
+        font-weight: 600;
+      }
+
+      &.warn {
+        border-color: var(--app-warn);
+        background: var(--app-warn-soft);
+      }
+    }
+
+    .impact-factors {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11.5px;
+      color: var(--app-text-muted);
+    }
+
+    .impact-history {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: var(--app-code-bg);
+      font-size: 11px;
+      color: var(--app-accent);
+
+      i { font-size: 11px; }
     }
 
     .exec-error {
@@ -972,7 +1372,12 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
   private readonly themeService = inject(ThemeService);
   readonly settings = inject(SettingsService);
   private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
 
+  readonly copyLanguages = COPY_LANGUAGES;
+  readonly copyLanguage = signal<CopyLanguageId>(loadSavedCopyLanguage());
+  readonly hasSelection = signal(false);
+  readonly lastExecutedSql = signal("");
   readonly selectedBottomTab = signal(0);
   readonly editorHeightPct = signal(42);
   readonly loadingPage = signal(false);
@@ -1005,7 +1410,7 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
       if (this.view) {
         this.view.dispatch({
           effects: this.themeCompartment.reconfigure(
-            isDark ? [oneDark, darkEditorOverrides] : lightEditorTheme,
+            isDark ? [oneDark, darkEditorOverrides] : lightEditorExtension,
           ),
         });
       }
@@ -1036,6 +1441,36 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
 
   get warnCount(): number {
     return this.tab.analysis?.diagnostics.filter((d) => d.severity === "warning").length ?? 0;
+  }
+
+  get currentCopyLanguageLabel(): string {
+    const id = this.copyLanguage();
+    return this.copyLanguages.find((l) => l.id === id)?.label ?? id;
+  }
+
+  onCopyLanguageChange(id: CopyLanguageId): void {
+    this.copyLanguage.set(id);
+    saveCopyLanguage(id);
+  }
+
+  async handleCopyForLanguage(): Promise<void> {
+    const target = this.getTargetSql();
+    if (!target.ok) {
+      this.snackBar.open(target.error, "OK", { duration: 3500 });
+      return;
+    }
+    if (!target.sql.trim()) {
+      this.snackBar.open("Nenhuma consulta SQL no editor para copiar.", "OK", {
+        duration: 2200,
+      });
+      return;
+    }
+
+    const formatted = formatSqlForLanguage(target.sql, this.copyLanguage());
+    await navigator.clipboard.writeText(formatted);
+    this.snackBar.open(`Query copiada para ${this.currentCopyLanguageLabel}.`, "OK", {
+      duration: 2400,
+    });
   }
 
   ngAfterViewInit(): void {
@@ -1107,7 +1542,7 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
       doc: this.tab.sql,
       extensions: [
         this.themeCompartment.of(
-          this.themeService.isDark() ? [oneDark, darkEditorOverrides] : lightEditorTheme,
+          this.themeService.isDark() ? [oneDark, darkEditorOverrides] : lightEditorExtension,
         ),
         history(),
         sqlLang({ dialect }),
@@ -1134,6 +1569,11 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
           ...historyKeymap,
         ]),
         EditorView.updateListener.of((update) => {
+          if (update.selectionSet || update.docChanged) {
+            const sel = update.state.selection.main;
+            const selected = !sel.empty && update.state.sliceDoc(sel.from, sel.to).trim().length > 0;
+            this.hasSelection.set(selected);
+          }
           if (update.docChanged) {
             const val = update.state.doc.toString();
             this.workspace.updateTabSql(this.tab.id, val);
@@ -1164,13 +1604,13 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
     }, 320);
   }
 
-  private applyDiagnostics(diags: SqlDiagnostic[]): void {
+  private applyDiagnostics(diags: SqlDiagnostic[], lineOffset = 0): void {
     if (!this.view) return;
     const doc = this.view.state.doc;
     const cmDiags: CmDiagnostic[] = diags
       .filter((d) => d.severity !== "info")
       .map((d) => {
-        const lineNum = Math.min(Math.max(d.line ?? 1, 1), doc.lines);
+        const lineNum = Math.min(Math.max((d.line ?? 1) + lineOffset, 1), doc.lines);
         const lineObj = doc.line(lineNum);
         return {
           from: lineObj.from,
@@ -1268,6 +1708,23 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
   }
 
   handleFormatSql(): void {
+    if (this.view) {
+      const sel = this.view.state.selection.main;
+      if (!sel.empty) {
+        const selected = this.view.state.sliceDoc(sel.from, sel.to);
+        if (selected.trim()) {
+          const formatted = formatSql(selected);
+          if (formatted !== selected) {
+            this.view.dispatch({
+              changes: { from: sel.from, to: sel.to, insert: formatted },
+              selection: { anchor: sel.from, head: sel.from + formatted.length },
+            });
+          }
+          return;
+        }
+      }
+    }
+
     const raw = this.currentSql();
     if (!raw.trim()) return;
     const formatted = formatSql(raw);
@@ -1278,6 +1735,53 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
 
   private currentSql(): string {
     return this.view ? this.view.state.doc.toString() : this.tab.sql;
+  }
+
+  /**
+   * Resolve qual SQL executar/validar:
+   * 1) Se houver texto selecionado, usa exatamente a seleção;
+   * 2) Se houver múltiplas queries separadas por `;` e nenhuma estiver selecionada, retorna erro;
+   * 3) Caso contrário (apenas 1 query), executa a consulta única do editor.
+   */
+  private getTargetSql():
+    | { ok: true; sql: string; lineOffset: number }
+    | { ok: false; error: string } {
+    if (!this.view) {
+      const stmts = splitSqlStatements(this.tab.sql);
+      if (stmts.length > 1) {
+        return {
+          ok: false,
+          error: `Existem ${stmts.length} consultas no editor e nenhuma está selecionada. Selecione a consulta desejada antes de continuar.`,
+        };
+      }
+      return { ok: true, sql: this.tab.sql, lineOffset: 0 };
+    }
+
+    const doc = this.view.state.doc;
+    const sel = this.view.state.selection.main;
+    if (!sel.empty) {
+      const selected = this.view.state.sliceDoc(sel.from, sel.to);
+      if (selected.trim().length > 0) {
+        const startLine = doc.lineAt(sel.from).number;
+        return { ok: true, sql: selected, lineOffset: startLine - 1 };
+      }
+    }
+
+    const fullText = doc.toString();
+    const stmts = splitSqlStatements(fullText);
+    if (stmts.length > 1) {
+      return {
+        ok: false,
+        error: `Existem ${stmts.length} consultas no editor e nenhuma está selecionada. Selecione a consulta que deseja executar ou validar.`,
+      };
+    }
+
+    if (stmts.length === 1) {
+      const startLine = doc.lineAt(stmts[0].from).number;
+      return { ok: true, sql: stmts[0].text, lineOffset: startLine - 1 };
+    }
+
+    return { ok: true, sql: fullText, lineOffset: 0 };
   }
 
   private async resolveParamsIfNeeded(
@@ -1318,15 +1822,20 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
   }
 
   async handleRunClick(): Promise<void> {
-    const rawSql = this.currentSql();
-    if (!rawSql.trim()) return;
+    const target = this.getTargetSql();
+    if (!target.ok) {
+      this.workspace.patchTab(this.tab.id, { error: target.error });
+      this.selectedBottomTab.set(0);
+      return;
+    }
+    if (!target.sql.trim()) return;
 
-    const sqlToRun = await this.resolveParamsIfNeeded(rawSql, "Executar");
+    const sqlToRun = await this.resolveParamsIfNeeded(target.sql, "Executar");
     if (sqlToRun === null) return;
 
     const report = await this.api.analyzeSqlOffline(this.connection.engine, sqlToRun);
     this.workspace.patchTab(this.tab.id, { analysis: report });
-    this.applyDiagnostics(report.diagnostics);
+    this.applyDiagnostics(report.diagnostics, target.lineOffset);
 
     if (report.requires_danger_confirmation) {
       const ref = this.dialog.open(ConfirmDangerDialogComponent, {
@@ -1352,9 +1861,11 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
   }
 
   private async executeActual(sqlText: string): Promise<void> {
+    this.lastExecutedSql.set(sqlText);
     this.workspace.patchTab(this.tab.id, { isRunning: true, error: null });
     try {
       const page = await this.api.executeTabQuery(this.tab.id, this.connection.id, sqlText, 200);
+      this.workspace.markConnected(this.connection.id);
       this.workspace.patchTab(this.tab.id, { isRunning: false, resultPage: page, error: null });
       this.selectedBottomTab.set(0);
     } catch (err) {
@@ -1364,10 +1875,15 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
   }
 
   async handleOnlineValidate(): Promise<void> {
-    const rawSql = this.currentSql();
-    if (!rawSql.trim()) return;
+    const target = this.getTargetSql();
+    if (!target.ok) {
+      this.workspace.patchTab(this.tab.id, { error: target.error });
+      this.selectedBottomTab.set(0);
+      return;
+    }
+    if (!target.sql.trim()) return;
 
-    const sqlToValidate = await this.resolveParamsIfNeeded(rawSql, "Validar (PREPARE)");
+    const sqlToValidate = await this.resolveParamsIfNeeded(target.sql, "Validar (PREPARE)");
     if (sqlToValidate === null) return;
 
     this.workspace.patchTab(this.tab.id, { isAnalyzing: true, error: null });
@@ -1377,8 +1893,9 @@ export class SqlWorkspaceComponent implements AfterViewInit, OnChanges, OnDestro
         this.connection.id,
         sqlToValidate,
       );
+      this.workspace.markConnected(this.connection.id);
       this.workspace.patchTab(this.tab.id, { isAnalyzing: false, analysis: report });
-      this.applyDiagnostics(report.diagnostics);
+      this.applyDiagnostics(report.diagnostics, target.lineOffset);
       this.selectedBottomTab.set(
         report.diagnostics.length > 0 ? 1 : report.plan_text ? 2 : 1,
       );

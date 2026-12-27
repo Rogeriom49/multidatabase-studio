@@ -1,3 +1,4 @@
+pub mod impact_estimator;
 pub mod parser;
 pub mod plan_inspector;
 pub mod rules;
@@ -6,6 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::analyzer::impact_estimator::{estimate_impact, ImpactEstimate};
 use crate::core::adapter::DatabaseAdapter;
 use crate::core::types::ColumnMeta;
 use crate::error::explain_native_error;
@@ -50,6 +52,7 @@ pub struct AnalysisReport {
     pub validated_online: bool,
     pub plan_text: Option<String>,
     pub result_columns: Vec<ColumnMeta>,
+    pub impact: Option<ImpactEstimate>,
 }
 
 /// Análise instantânea offline (<10ms): léxica, dialeto, segurança e AST.
@@ -64,6 +67,7 @@ pub fn analyze_offline(engine: EngineKind, sql: &str) -> AnalysisReport {
             validated_online: false,
             plan_text: None,
             result_columns: vec![],
+            impact: None,
         };
     }
 
@@ -97,6 +101,7 @@ pub fn analyze_offline(engine: EngineKind, sql: &str) -> AnalysisReport {
         validated_online: false,
         plan_text: None,
         result_columns: vec![],
+        impact: None,
     }
 }
 
@@ -140,7 +145,15 @@ pub async fn analyze_hybrid(adapter: Arc<dyn DatabaseAdapter>, sql: &str) -> Ana
                 if let Some(plan) = prep.plan_text {
                     let perf_diags = plan_inspector::inspect_plan(engine, &plan);
                     report.diagnostics.extend(perf_diags);
+                    report.impact = Some(estimate_impact(
+                        engine,
+                        sql,
+                        Some(&plan),
+                        prep.table_hints,
+                    ));
                     report.plan_text = Some(plan);
+                } else {
+                    report.impact = Some(estimate_impact(engine, sql, None, prep.table_hints));
                 }
             }
         }

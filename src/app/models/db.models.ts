@@ -148,6 +148,30 @@ export interface SqlDiagnostic {
   source: "offline" | "database";
 }
 
+export type ImpactLevel = "low" | "moderate" | "high" | "critical";
+
+export interface TableStorageHint {
+  table_name: string;
+  approx_rows: number | null;
+  pointer_pages: number;
+  full_scan: boolean;
+}
+
+export interface ImpactEstimate {
+  level: ImpactLevel;
+  score: number;
+  label: string;
+  summary: string;
+  estimated_cost: number | null;
+  estimated_rows: number | null;
+  full_scan_count: number;
+  sort_count: number;
+  nested_loop_count: number;
+  table_hints: TableStorageHint[];
+  factors: string[];
+  history_hint: string | null;
+}
+
 export interface AnalysisReport {
   engine: EngineKind;
   diagnostics: SqlDiagnostic[];
@@ -156,6 +180,7 @@ export interface AnalysisReport {
   validated_online: boolean;
   plan_text: string | null;
   result_columns: ColumnMeta[];
+  impact: ImpactEstimate | null;
 }
 
 export interface TableSummary {

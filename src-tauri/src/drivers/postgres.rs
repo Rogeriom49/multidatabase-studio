@@ -395,6 +395,7 @@ impl DatabaseAdapter for PostgresAdapter {
                     error_code: None,
                     error_message: None,
                     result_columns,
+                    table_hints: vec![],
                 })
             }
             Err(e) => {
@@ -405,6 +406,7 @@ impl DatabaseAdapter for PostgresAdapter {
                     error_code: code,
                     error_message: Some(format_pg_error(&e)),
                     result_columns: vec![],
+                    table_hints: vec![],
                 })
             }
         }

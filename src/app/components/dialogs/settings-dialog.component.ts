@@ -5,7 +5,11 @@ import { MatButtonModule } from "@angular/material/button";
 import { MatSnackBar, MatSnackBarModule } from "@angular/material/snack-bar";
 import { ThemeService } from "../../services/theme.service";
 import {
+  EDITOR_FONT_MAX,
+  EDITOR_FONT_MIN,
   SettingsService,
+  UI_FONT_MAX,
+  UI_FONT_MIN,
   keyboardEventToCombo,
   type ShortcutActionId,
 } from "../../services/settings.service";
@@ -25,7 +29,7 @@ import {
         <i class="fa-solid fa-sliders header-ic" aria-hidden="true"></i>
         <div>
           <h2 mat-dialog-title>Configurações</h2>
-          <p class="subtitle">Personalize a aparência e os atalhos de teclado da aplicação.</p>
+          <p class="subtitle">Personalize temas, tamanho da fonte e atalhos de teclado.</p>
         </div>
       </div>
       <button mat-icon-button mat-dialog-close aria-label="Fechar">
@@ -112,7 +116,102 @@ import {
           </div>
         </mat-tab>
 
-        <!-- ABA 2: ATALHOS DE TECLADO -->
+        <!-- ABA 2: FONTE -->
+        <mat-tab label="Fonte">
+          <div class="tab-inner">
+            <div class="font-card">
+              <div class="font-row">
+                <div class="font-meta">
+                  <div class="s-label">Fonte da Aplicação (Escala Global)</div>
+                  <div class="s-desc">
+                    Ajusta o tamanho de textos, menus, barra lateral e grades em toda a interface.
+                  </div>
+                </div>
+                <div class="stepper">
+                  <button
+                    type="button"
+                    class="step-btn"
+                    [disabled]="settings.uiFontPercent() <= uiFontMin"
+                    (click)="settings.decreaseUiFont()"
+                    aria-label="Diminuir fonte da aplicação"
+                  >
+                    <i class="fa-solid fa-minus" aria-hidden="true"></i>
+                  </button>
+                  <span class="step-value">{{ settings.uiFontPercent() }}%</span>
+                  <button
+                    type="button"
+                    class="step-btn"
+                    [disabled]="settings.uiFontPercent() >= uiFontMax"
+                    (click)="settings.increaseUiFont()"
+                    aria-label="Aumentar fonte da aplicação"
+                  >
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="preset-chips">
+                @for (p of uiPresets; track p.value) {
+                  <button
+                    type="button"
+                    class="preset-chip"
+                    [class.active]="settings.uiFontPercent() === p.value"
+                    (click)="settings.setUiFontPercent(p.value)"
+                  >
+                    {{ p.label }} ({{ p.value }}%)
+                  </button>
+                }
+              </div>
+            </div>
+
+            <div class="font-card">
+              <div class="font-row">
+                <div class="font-meta">
+                  <div class="s-label">Fonte do Editor SQL</div>
+                  <div class="s-desc">
+                    Ajusta independentemente o tamanho da fonte monoespaçada no editor de consultas.
+                  </div>
+                </div>
+                <div class="stepper">
+                  <button
+                    type="button"
+                    class="step-btn"
+                    [disabled]="settings.editorFontSize() <= editorFontMin"
+                    (click)="settings.decreaseEditorFont()"
+                    aria-label="Diminuir fonte do editor SQL"
+                  >
+                    <i class="fa-solid fa-minus" aria-hidden="true"></i>
+                  </button>
+                  <span class="step-value">{{ settings.editorFontSize() }} px</span>
+                  <button
+                    type="button"
+                    class="step-btn"
+                    [disabled]="settings.editorFontSize() >= editorFontMax"
+                    (click)="settings.increaseEditorFont()"
+                    aria-label="Aumentar fonte do editor SQL"
+                  >
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="code-preview" [style.font-size.px]="settings.editorFontSize()">
+                <span class="kw">SELECT</span> c.CLI_CODIGO, c.CLI_NOME
+                <span class="kw">FROM</span> CLIENTE c
+                <span class="kw">WHERE</span> c.CLI_CODIGO = <span class="param">:codigo</span>;
+              </div>
+            </div>
+
+            <div class="font-reset-row">
+              <button mat-stroked-button type="button" (click)="restoreTypography()">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                Restaurar Tamanho Padrão
+              </button>
+            </div>
+          </div>
+        </mat-tab>
+
+        <!-- ABA 3: ATALHOS DE TECLADO -->
         <mat-tab label="Atalhos">
           <div class="tab-inner">
             <div class="shortcuts-intro">
@@ -151,6 +250,62 @@ import {
                   </div>
                 </div>
               }
+            </div>
+          </div>
+        </mat-tab>
+
+        <!-- ABA 4: SOBRE -->
+        <mat-tab label="Sobre">
+          <div class="tab-inner">
+            <div class="about-hero">
+              <div class="about-brand">
+                <div class="about-logo">
+                  <i class="fa-solid fa-database" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <div class="about-title-row">
+                    <span class="about-name">MultiDatabase Studio</span>
+                    <span class="about-version">v{{ appVersion }}</span>
+                  </div>
+                  <div class="about-tagline">
+                    Conector universal de banco de dados desktop focado em produtividade, análise
+                    de SQL e monitoramento seguro.
+                  </div>
+                </div>
+              </div>
+
+              <div class="about-engines">
+                <span class="engine-badge fb">FB</span>
+                <span class="engine-label">Firebird 3–5</span>
+                <span class="engine-sep">·</span>
+                <span class="engine-badge pg">PG</span>
+                <span class="engine-label">PostgreSQL</span>
+                <span class="engine-sep">·</span>
+                <span class="engine-badge my">MY</span>
+                <span class="engine-label">MySQL / MariaDB</span>
+                <span class="engine-sep">·</span>
+                <span class="engine-badge ms">MS</span>
+                <span class="engine-label">SQL Server</span>
+              </div>
+            </div>
+
+            <div class="about-features">
+              @for (feat of aboutFeatures; track feat.title) {
+                <div class="feature-item">
+                  <div class="feature-ic">
+                    <i [class]="feat.icon" aria-hidden="true"></i>
+                  </div>
+                  <div class="feature-body">
+                    <div class="feature-title">{{ feat.title }}</div>
+                    <div class="feature-desc">{{ feat.description }}</div>
+                  </div>
+                </div>
+              }
+            </div>
+
+            <div class="about-footer-meta">
+              <span>Rust + Tauri v2 · Angular 19 + Material · CodeMirror 6</span>
+              <span>Licença MIT</span>
             </div>
           </div>
         </mat-tab>
@@ -324,6 +479,142 @@ import {
       }
     }
 
+    .font-card {
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--app-border);
+      background: var(--app-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .font-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .font-meta {
+      min-width: 0;
+
+      .s-label {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--app-text);
+      }
+
+      .s-desc {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--app-text-muted);
+      }
+    }
+
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--app-border-strong);
+      background: var(--app-surface);
+      flex-shrink: 0;
+    }
+
+    .step-btn {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--app-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+
+      i {
+        font-size: 11px;
+      }
+
+      &:hover:not(:disabled) {
+        background: var(--app-surface-2);
+        color: var(--app-accent);
+      }
+
+      &:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+    }
+
+    .step-value {
+      min-width: 56px;
+      text-align: center;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--app-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .preset-chip {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--app-border-strong);
+      background: var(--app-surface);
+      color: var(--app-text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+
+      &:hover {
+        color: var(--app-text);
+        border-color: var(--app-accent);
+      }
+
+      &.active {
+        border-color: var(--app-accent);
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+        font-weight: 600;
+      }
+    }
+
+    .code-preview {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--app-border);
+      background: var(--app-code-bg);
+      color: var(--app-text);
+      font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+      line-height: 1.5;
+
+      .kw {
+        color: var(--app-accent);
+        font-weight: 600;
+      }
+
+      .param {
+        color: var(--app-purple);
+      }
+    }
+
+    .font-reset-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+
     .shortcuts-intro {
       display: flex;
       align-items: center;
@@ -410,6 +701,153 @@ import {
       }
     }
 
+    .about-hero {
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--app-border);
+      background: var(--app-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .about-brand {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .about-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      background: var(--app-accent-soft);
+      color: var(--app-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+
+      i {
+        font-size: 16px;
+      }
+    }
+
+    .about-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .about-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--app-text);
+    }
+
+    .about-version {
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: var(--app-surface-2);
+      border: 1px solid var(--app-border-strong);
+      color: var(--app-accent);
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    .about-tagline {
+      margin-top: 3px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--app-text-muted);
+    }
+
+    .about-engines {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding-top: 10px;
+      border-top: 1px solid var(--app-border);
+    }
+
+    .engine-label {
+      font-size: 11px;
+      color: var(--app-text-muted);
+    }
+
+    .engine-sep {
+      color: var(--app-text-subtle);
+      margin: 0 2px;
+    }
+
+    .about-features {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--app-border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--app-bg);
+    }
+
+    .feature-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--app-border);
+
+      &:last-child {
+        border-bottom: none;
+      }
+    }
+
+    .feature-ic {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--app-surface-2);
+      color: var(--app-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+
+      i {
+        font-size: 12px;
+      }
+    }
+
+    .feature-body {
+      min-width: 0;
+    }
+
+    .feature-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--app-text);
+    }
+
+    .feature-desc {
+      margin-top: 2px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--app-text-muted);
+    }
+
+    .about-footer-meta {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 10.5px;
+      color: var(--app-text-subtle);
+    }
+
     .dialog-footer {
       padding: 10px 20px !important;
       border-top: 1px solid var(--app-border);
@@ -423,6 +861,50 @@ export class SettingsDialogComponent {
   private readonly dialogRef = inject(MatDialogRef<SettingsDialogComponent>);
 
   readonly recordingId = signal<ShortcutActionId | null>(null);
+  readonly uiFontMin = UI_FONT_MIN;
+  readonly uiFontMax = UI_FONT_MAX;
+  readonly editorFontMin = EDITOR_FONT_MIN;
+  readonly editorFontMax = EDITOR_FONT_MAX;
+  readonly appVersion = "1.0.2";
+  readonly aboutFeatures = [
+    {
+      icon: "fa-solid fa-shield-halved",
+      title: "Conexões Hierárquicas, SSH e Cofre Seguro",
+      description:
+        "Pastas com cores, status ao vivo (conectar/desconectar), senhas criptografadas com AES-256-GCM + OS Keyring, Túnel SSH nativo, TLS com CA customizado, detecção de SGBD na rede e busca de bancos no servidor.",
+    },
+    {
+      icon: "fa-solid fa-diagram-project",
+      title: "Explorador de Objetos do Banco",
+      description:
+        "Navegação por tabelas/views, colunas e chaves primárias, stored procedures, triggers (com código-fonte) e dependências entre tabelas.",
+    },
+    {
+      icon: "fa-solid fa-code",
+      title: "Editor SQL Produtivo & Exportação para Código",
+      description:
+        "Autocomplete inteligente, formatador SQL, parâmetros nomeados (:param), execução segura por seleção, atalhos personalizáveis e cópia formatada para Delphi (SQL.Text/String), C#, Java, JS/TS, Python, PHP, Go e Rust.",
+    },
+    {
+      icon: "fa-solid fa-gauge-high",
+      title: "Analisador Híbrido, Plano de Execução e Impacto",
+      description:
+        "Lint offline em tempo real, validação online sem execução (PREPARE/EXPLAIN), plano detalhado inclusive no Firebird (Explained Plan + Clássico) e estimador de impacto (Baixo a Crítico) com referência histórica.",
+    },
+    {
+      icon: "fa-solid fa-heart-pulse",
+      title: "Grade de Resultados & Monitor de Saúde",
+      description:
+        "Resultados paginados com redimensionamento de colunas e exportação Normal, CSV, INSERT e UPDATE (com seletor de chave WHERE), além de monitoramento isolado de sessões com filtro por banco e Kill seguro auditado.",
+    },
+  ];
+  readonly uiPresets = [
+    { label: "Compacta", value: 90 },
+    { label: "Padrão", value: 100 },
+    { label: "Média", value: 110 },
+    { label: "Grande", value: 120 },
+    { label: "Extra", value: 130 },
+  ];
 
   get darkThemes() {
     return this.themeService.themes.filter((t) => t.isDark);
@@ -473,6 +955,11 @@ export class SettingsDialogComponent {
         { duration: 3200 },
       );
     }
+  }
+
+  restoreTypography(): void {
+    this.settings.resetTypography();
+    this.snackBar.open("Tamanho da fonte restaurado para o padrão.", "OK", { duration: 2200 });
   }
 
   restoreDefaults(): void {

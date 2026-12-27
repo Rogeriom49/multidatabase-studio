@@ -1,4 +1,5 @@
-import { Injectable, effect, signal } from "@angular/core";
+import { Injectable, effect, inject, signal } from "@angular/core";
+import { TauriApiService } from "./tauri-api.service";
 
 export type ShortcutActionId =
   | "execute_sql"
@@ -48,6 +49,18 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
 ];
 
 const STORAGE_KEY = "multidatabase_studio_shortcuts_v1";
+const UI_FONT_STORAGE_KEY = "multidatabase_studio_ui_font_pct_v1";
+const EDITOR_FONT_STORAGE_KEY = "multidatabase_studio_editor_font_px_v1";
+
+export const UI_FONT_MIN = 85;
+export const UI_FONT_MAX = 135;
+export const UI_FONT_STEP = 5;
+export const UI_FONT_DEFAULT = 100;
+
+export const EDITOR_FONT_MIN = 10;
+export const EDITOR_FONT_MAX = 24;
+export const EDITOR_FONT_STEP = 1;
+export const EDITOR_FONT_DEFAULT = 13;
 
 export type ShortcutMap = Record<ShortcutActionId, string>;
 
@@ -122,10 +135,16 @@ export function matchesCombo(event: KeyboardEvent, combo: string): boolean {
 
 @Injectable({ providedIn: "root" })
 export class SettingsService {
+  private readonly api = inject(TauriApiService);
+
   readonly definitions = SHORTCUT_DEFINITIONS;
   private readonly shortcutsSignal = signal<ShortcutMap>(this.loadInitial());
+  private readonly uiFontPercentSignal = signal<number>(this.loadInitialUiFont());
+  private readonly editorFontSizeSignal = signal<number>(this.loadInitialEditorFont());
 
   readonly shortcuts = this.shortcutsSignal.asReadonly();
+  readonly uiFontPercent = this.uiFontPercentSignal.asReadonly();
+  readonly editorFontSize = this.editorFontSizeSignal.asReadonly();
 
   constructor() {
     effect(() => {
@@ -135,6 +154,26 @@ export class SettingsService {
       } catch {
         // Ignora caso localStorage esteja indisponível
       }
+    });
+
+    effect(() => {
+      const pct = this.uiFontPercentSignal();
+      try {
+        localStorage.setItem(UI_FONT_STORAGE_KEY, String(pct));
+      } catch {
+        // Ignora
+      }
+      void this.api.setAppZoom(pct / 100).catch(() => {});
+    });
+
+    effect(() => {
+      const px = this.editorFontSizeSignal();
+      try {
+        localStorage.setItem(EDITOR_FONT_STORAGE_KEY, String(px));
+      } catch {
+        // Ignora
+      }
+      document.documentElement.style.setProperty("--app-editor-font-size", `${px}px`);
     });
   }
 
@@ -150,6 +189,37 @@ export class SettingsService {
     this.shortcutsSignal.set(buildDefaultMap());
   }
 
+  setUiFontPercent(pct: number): void {
+    const clamped = Math.min(Math.max(Math.round(pct), UI_FONT_MIN), UI_FONT_MAX);
+    this.uiFontPercentSignal.set(clamped);
+  }
+
+  increaseUiFont(): void {
+    this.setUiFontPercent(this.uiFontPercentSignal() + UI_FONT_STEP);
+  }
+
+  decreaseUiFont(): void {
+    this.setUiFontPercent(this.uiFontPercentSignal() - UI_FONT_STEP);
+  }
+
+  setEditorFontSize(px: number): void {
+    const clamped = Math.min(Math.max(Math.round(px), EDITOR_FONT_MIN), EDITOR_FONT_MAX);
+    this.editorFontSizeSignal.set(clamped);
+  }
+
+  increaseEditorFont(): void {
+    this.setEditorFontSize(this.editorFontSizeSignal() + EDITOR_FONT_STEP);
+  }
+
+  decreaseEditorFont(): void {
+    this.setEditorFontSize(this.editorFontSizeSignal() - EDITOR_FONT_STEP);
+  }
+
+  resetTypography(): void {
+    this.uiFontPercentSignal.set(UI_FONT_DEFAULT);
+    this.editorFontSizeSignal.set(EDITOR_FONT_DEFAULT);
+  }
+
   private loadInitial(): ShortcutMap {
     const defaults = buildDefaultMap();
     try {
@@ -160,5 +230,29 @@ export class SettingsService {
     } catch {
       return defaults;
     }
+  }
+
+  private loadInitialUiFont(): number {
+    try {
+      const raw = Number(localStorage.getItem(UI_FONT_STORAGE_KEY));
+      if (Number.isFinite(raw) && raw >= UI_FONT_MIN && raw <= UI_FONT_MAX) {
+        return Math.round(raw);
+      }
+    } catch {
+      // Ignora
+    }
+    return UI_FONT_DEFAULT;
+  }
+
+  private loadInitialEditorFont(): number {
+    try {
+      const raw = Number(localStorage.getItem(EDITOR_FONT_STORAGE_KEY));
+      if (Number.isFinite(raw) && raw >= EDITOR_FONT_MIN && raw <= EDITOR_FONT_MAX) {
+        return Math.round(raw);
+      }
+    } catch {
+      // Ignora
+    }
+    return EDITOR_FONT_DEFAULT;
   }
 }

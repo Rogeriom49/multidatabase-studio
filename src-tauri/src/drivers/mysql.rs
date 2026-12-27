@@ -255,6 +255,7 @@ impl DatabaseAdapter for MysqlAdapter {
                     error_code: None,
                     error_message: None,
                     result_columns,
+                    table_hints: vec![],
                 })
             }
             Err(e) => {
@@ -268,6 +269,7 @@ impl DatabaseAdapter for MysqlAdapter {
                     error_code: code,
                     error_message: Some(e.to_string()),
                     result_columns: vec![],
+                    table_hints: vec![],
                 })
             }
         }

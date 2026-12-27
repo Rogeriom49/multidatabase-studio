@@ -721,6 +721,7 @@ export class ConnectionExplorerComponent implements OnInit {
       // Em servidores remotos/WAN carrega primeiro apenas Tabelas/Views;
       // Procedures e Triggers carregam sob demanda ao expandir a seção.
       const tbls = await this.api.listTables(this.connection.id);
+      this.workspace.markConnected(this.connection.id);
       this.tables.set(tbls);
       if (this.procsOpen()) void this.loadProcedures();
       if (this.triggersOpen()) void this.loadTriggers();

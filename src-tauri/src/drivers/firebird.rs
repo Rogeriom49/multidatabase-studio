@@ -11,7 +11,7 @@ use crate::core::adapter::DatabaseAdapter;
 use crate::core::types::{
     CellValue, ColumnMeta, ColumnSchema, KillAction, KillSafetyGuard, KillTargetRequest,
     PrepareInspectResult, ProcedureSummary, QueryExecutionData, SessionInfo, TableDependency,
-    TableSummary, TriggerSummary,
+    TableStorageHint, TableSummary, TriggerSummary,
 };
 use crate::error::{AppError, AppResult};
 use crate::storage::sqlite::{EngineKind, ResolvedConnectionConfig};
@@ -181,32 +181,87 @@ impl FirebirdAdapter {
                         }
                         FbCommand::PrepareAndPlan { sql, reply } => {
                             let trimmed = sql.trim().trim_end_matches(';');
-                            let res = match Transaction::new(
-                                &mut conn,
-                                TransactionConfiguration::default(),
-                            ) {
-                                Ok(mut tr) => {
-                                    let outcome = match tr.prepare(trimmed, false) {
-                                        Ok(_stmt) => Ok(PrepareInspectResult {
-                                            valid: true,
-                                            plan_text: None,
-                                            error_code: None,
-                                            error_message: None,
-                                            result_columns: vec![],
-                                        }),
-                                        Err(e) => Ok(PrepareInspectResult {
-                                            valid: false,
-                                            plan_text: None,
-                                            error_code: None,
-                                            error_message: Some(e.to_string()),
-                                            result_columns: vec![],
-                                        }),
-                                    };
-                                    // Finaliza imediatamente para nunca segurar OAT
-                                    let _ = tr.rollback();
-                                    outcome
+                            let prep_outcome: Result<Result<(), String>, AppError> = {
+                                match Transaction::new(
+                                    &mut conn,
+                                    TransactionConfiguration::default(),
+                                ) {
+                                    Ok(mut tr) => {
+                                        let prep_result = tr
+                                            .prepare(trimmed, false)
+                                            .map(|_| ())
+                                            .map_err(|e| e.to_string());
+                                        // Finaliza imediatamente para nunca segurar OAT
+                                        let _ = tr.rollback();
+                                        Ok(prep_result)
+                                    }
+                                    Err(e) => Err(AppError::Database(e.to_string())),
                                 }
-                                Err(e) => Err(AppError::Database(e.to_string())),
+                            };
+
+                            let res = match prep_outcome {
+                                Ok(Ok(())) => {
+                                    let plan_text = fetch_firebird_execution_plan(
+                                        &dll_path,
+                                        &cfg_clone,
+                                        trimmed,
+                                    );
+                                    let mut table_hints = Vec::new();
+                                    if let Some(ref plan) = plan_text {
+                                        for (tbl, is_full) in extract_fb_plan_tables(plan) {
+                                            if let Ok(Some((pages, stats))) = conn
+                                                .query_first::<_, (Option<i64>, Option<f64>)>(
+                                                    "SELECT
+                                                        (SELECT COUNT(*) FROM RDB$PAGES p
+                                                         WHERE p.RDB$RELATION_ID = r.RDB$RELATION_ID
+                                                           AND p.RDB$PAGE_TYPE = 4),
+                                                        (SELECT FIRST 1 i.RDB$STATISTICS
+                                                         FROM RDB$RELATION_CONSTRAINTS rc
+                                                         JOIN RDB$INDICES i ON i.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
+                                                         WHERE rc.RDB$RELATION_NAME = r.RDB$RELATION_NAME
+                                                           AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY'
+                                                           AND i.RDB$STATISTICS > 0)
+                                                     FROM RDB$RELATIONS r
+                                                     WHERE TRIM(r.RDB$RELATION_NAME) = ?",
+                                                    (tbl.to_uppercase(),),
+                                                )
+                                            {
+                                                let pointer_pages =
+                                                    pages.unwrap_or(0).max(0) as u64;
+                                                let approx_rows = stats.and_then(|s| {
+                                                    if s > 0.0 && s.is_finite() {
+                                                        Some((1.0 / s).round() as u64)
+                                                    } else {
+                                                        None
+                                                    }
+                                                });
+                                                table_hints.push(TableStorageHint {
+                                                    table_name: tbl,
+                                                    approx_rows,
+                                                    pointer_pages,
+                                                    full_scan: is_full,
+                                                });
+                                            }
+                                        }
+                                    }
+                                    Ok(PrepareInspectResult {
+                                        valid: true,
+                                        plan_text,
+                                        error_code: None,
+                                        error_message: None,
+                                        result_columns: vec![],
+                                        table_hints,
+                                    })
+                                }
+                                Ok(Err(err_msg)) => Ok(PrepareInspectResult {
+                                    valid: false,
+                                    plan_text: None,
+                                    error_code: None,
+                                    error_message: Some(err_msg),
+                                    result_columns: vec![],
+                                    table_hints: vec![],
+                                }),
+                                Err(e) => Err(e),
                             };
                             let _ = reply.send(res);
                         }
@@ -782,6 +837,330 @@ fn prepare_windows_dll_search_path(dll_path: &Path) {
 
 #[cfg(not(target_os = "windows"))]
 fn prepare_windows_dll_search_path(_dll_path: &Path) {}
+
+#[cfg(target_os = "windows")]
+fn fetch_firebird_execution_plan(
+    dll_path: &Path,
+    cfg: &ResolvedConnectionConfig,
+    sql: &str,
+) -> Option<String> {
+    use std::ffi::{c_char, c_int, c_short, c_uint, c_ushort, c_void, CString};
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    type HModule = *mut c_void;
+    type IscStatus = isize;
+    type FbHandle = c_uint;
+
+    #[repr(C)]
+    struct IscTeb {
+        db_handle: *mut FbHandle,
+        tpb_len: usize,
+        tpb_ptr: *const u8,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(lpLibFileName: *const u16) -> HModule;
+        fn GetProcAddress(hModule: HModule, lpProcName: *const c_char) -> *const c_void;
+        fn FreeLibrary(hLibModule: HModule) -> c_int;
+    }
+
+    type FnAttach = unsafe extern "C" fn(
+        *mut IscStatus,
+        c_short,
+        *const c_char,
+        *mut FbHandle,
+        c_short,
+        *const c_char,
+    ) -> IscStatus;
+    type FnDetach = unsafe extern "C" fn(*mut IscStatus, *mut FbHandle) -> IscStatus;
+    type FnStartMultiple =
+        unsafe extern "C" fn(*mut IscStatus, *mut FbHandle, c_short, *mut c_void) -> IscStatus;
+    type FnRollback = unsafe extern "C" fn(*mut IscStatus, *mut FbHandle) -> IscStatus;
+    type FnAllocStmt =
+        unsafe extern "C" fn(*mut IscStatus, *mut FbHandle, *mut FbHandle) -> IscStatus;
+    type FnPrepare = unsafe extern "C" fn(
+        *mut IscStatus,
+        *mut FbHandle,
+        *mut FbHandle,
+        c_ushort,
+        *const c_char,
+        c_ushort,
+        *mut c_void,
+    ) -> IscStatus;
+    type FnSqlInfo = unsafe extern "C" fn(
+        *mut IscStatus,
+        *mut FbHandle,
+        c_short,
+        *const c_char,
+        c_short,
+        *mut c_char,
+    ) -> IscStatus;
+    type FnFreeStmt = unsafe extern "C" fn(*mut IscStatus, *mut FbHandle, c_ushort) -> IscStatus;
+
+    let wide_path: Vec<u16> = dll_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let hmod = LoadLibraryW(wide_path.as_ptr());
+        if hmod.is_null() {
+            return None;
+        }
+
+        macro_rules! load_sym {
+            ($name:literal, $ty:ty) => {{
+                let cname = CString::new($name).ok()?;
+                let ptr = GetProcAddress(hmod, cname.as_ptr());
+                if ptr.is_null() {
+                    FreeLibrary(hmod);
+                    return None;
+                }
+                std::mem::transmute::<*const c_void, $ty>(ptr)
+            }};
+        }
+
+        let isc_attach: FnAttach = load_sym!("isc_attach_database", FnAttach);
+        let isc_detach: FnDetach = load_sym!("isc_detach_database", FnDetach);
+        let isc_start_multiple: FnStartMultiple = load_sym!("isc_start_multiple", FnStartMultiple);
+        let isc_rollback: FnRollback = load_sym!("isc_rollback_transaction", FnRollback);
+        let isc_alloc_stmt: FnAllocStmt = load_sym!("isc_dsql_allocate_statement", FnAllocStmt);
+        let isc_prepare: FnPrepare = load_sym!("isc_dsql_prepare", FnPrepare);
+        let isc_sql_info: FnSqlInfo = load_sym!("isc_dsql_sql_info", FnSqlInfo);
+        let isc_free_stmt: FnFreeStmt = load_sym!("isc_dsql_free_statement", FnFreeStmt);
+
+        let db_conn_str = format!(
+            "{}/{}:{}",
+            cfg.profile.host, cfg.profile.port, cfg.profile.database_name
+        );
+        let db_bytes = db_conn_str.as_bytes();
+        if db_bytes.len() > i16::MAX as usize {
+            FreeLibrary(hmod);
+            return None;
+        }
+
+        // Monta DPB padrão Firebird (versão 1 + usuário + senha + charset + role + dialeto 3)
+        let mut dpb: Vec<u8> = Vec::with_capacity(128);
+        dpb.push(1); // isc_dpb_version1
+
+        let user_bytes = cfg.profile.username.as_bytes();
+        if !user_bytes.is_empty() && user_bytes.len() <= 255 {
+            dpb.push(28); // isc_dpb_user_name
+            dpb.push(user_bytes.len() as u8);
+            dpb.extend_from_slice(user_bytes);
+        }
+
+        let pass_bytes = cfg.password.as_bytes();
+        if !pass_bytes.is_empty() && pass_bytes.len() <= 255 {
+            dpb.push(29); // isc_dpb_password
+            dpb.push(pass_bytes.len() as u8);
+            dpb.extend_from_slice(pass_bytes);
+        }
+
+        let charset_name = cfg
+            .profile
+            .extra_options
+            .charset
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("UTF8");
+        let cs_bytes = charset_name.as_bytes();
+        if cs_bytes.len() <= 255 {
+            dpb.push(48); // isc_dpb_lc_ctype
+            dpb.push(cs_bytes.len() as u8);
+            dpb.extend_from_slice(cs_bytes);
+        }
+
+        if let Some(role) = cfg
+            .profile
+            .extra_options
+            .role
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            let rb = role.as_bytes();
+            if rb.len() <= 255 {
+                dpb.push(60); // isc_dpb_sql_role_name
+                dpb.push(rb.len() as u8);
+                dpb.extend_from_slice(rb);
+            }
+        }
+
+        dpb.extend_from_slice(&[63, 1, 3]); // isc_dpb_sql_dialect = 3
+
+        let mut status = [0 as IscStatus; 20];
+        let mut db_handle: FbHandle = 0;
+        let mut tr_handle: FbHandle = 0;
+        let mut stmt_handle: FbHandle = 0;
+
+        let mut result: Option<String> = None;
+
+        if isc_attach(
+            status.as_mut_ptr(),
+            db_bytes.len() as c_short,
+            db_bytes.as_ptr() as *const c_char,
+            &mut db_handle,
+            dpb.len() as c_short,
+            dpb.as_ptr() as *const c_char,
+        ) == 0
+            && db_handle != 0
+        {
+            // Transação write + read_committed + rec_version + nowait (nunca executada, sempre rollback)
+            let tpb: [u8; 5] = [3, 9, 15, 17, 7];
+            let mut teb = IscTeb {
+                db_handle: &mut db_handle,
+                tpb_len: tpb.len(),
+                tpb_ptr: tpb.as_ptr(),
+            };
+
+            if isc_start_multiple(
+                status.as_mut_ptr(),
+                &mut tr_handle,
+                1,
+                &mut teb as *mut IscTeb as *mut c_void,
+            ) == 0
+                && tr_handle != 0
+            {
+                if isc_alloc_stmt(status.as_mut_ptr(), &mut db_handle, &mut stmt_handle) == 0
+                    && stmt_handle != 0
+                {
+                    let sql_bytes = sql.as_bytes();
+                    if sql_bytes.len() <= u16::MAX as usize
+                        && isc_prepare(
+                            status.as_mut_ptr(),
+                            &mut tr_handle,
+                            &mut stmt_handle,
+                            sql_bytes.len() as c_ushort,
+                            sql_bytes.as_ptr() as *const c_char,
+                            3, // SQL dialect 3
+                            ptr::null_mut(),
+                        ) == 0
+                    {
+                        // 1. Plano detalhado (Firebird 3.0–5.0: isc_info_sql_explain_plan = 26)
+                        let explained = query_fb_sql_info_string(
+                            isc_sql_info,
+                            &mut status,
+                            &mut stmt_handle,
+                            26,
+                        );
+                        // 2. Plano clássico (isc_info_sql_get_plan = 22)
+                        let legacy = query_fb_sql_info_string(
+                            isc_sql_info,
+                            &mut status,
+                            &mut stmt_handle,
+                            22,
+                        );
+
+                        result = match (explained, legacy) {
+                            (Some(exp), Some(leg)) => Some(format!(
+                                "=== Plano Detalhado (Firebird Explained Plan) ===\n{exp}\n\n=== Plano Clássico ===\n{leg}"
+                            )),
+                            (Some(exp), None) => Some(exp),
+                            (None, Some(leg)) => Some(leg),
+                            (None, None) => None,
+                        };
+                    }
+
+                    // DSQL_drop = 2
+                    let _ = isc_free_stmt(status.as_mut_ptr(), &mut stmt_handle, 2);
+                }
+
+                let _ = isc_rollback(status.as_mut_ptr(), &mut tr_handle);
+            }
+
+            let _ = isc_detach(status.as_mut_ptr(), &mut db_handle);
+        }
+
+        FreeLibrary(hmod);
+        result
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn query_fb_sql_info_string(
+    isc_sql_info: unsafe extern "C" fn(
+        *mut isize,
+        *mut std::ffi::c_uint,
+        std::ffi::c_short,
+        *const std::ffi::c_char,
+        std::ffi::c_short,
+        *mut std::ffi::c_char,
+    ) -> isize,
+    status: &mut [isize; 20],
+    stmt_handle: &mut std::ffi::c_uint,
+    info_tag: u8,
+) -> Option<String> {
+    let req = [info_tag as std::ffi::c_char];
+    let mut buf = vec![0u8; 16384];
+
+    if isc_sql_info(
+        status.as_mut_ptr(),
+        stmt_handle,
+        req.len() as std::ffi::c_short,
+        req.as_ptr(),
+        buf.len() as std::ffi::c_short,
+        buf.as_mut_ptr() as *mut std::ffi::c_char,
+    ) != 0
+    {
+        return None;
+    }
+
+    parse_fb_plan_buffer(&buf, info_tag)
+}
+
+#[cfg(target_os = "windows")]
+fn parse_fb_plan_buffer(buf: &[u8], expected_tag: u8) -> Option<String> {
+    if buf.len() < 4 || buf[0] != expected_tag {
+        return None;
+    }
+    let len = u16::from_le_bytes([buf[1], buf[2]]) as usize;
+    if len == 0 || 3 + len > buf.len() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&buf[3..3 + len]).trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// Extrai nomes de tabelas e flag de Full Scan a partir do Explained Plan do Firebird 3–5.
+fn extract_fb_plan_tables(plan: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for line in plan.lines() {
+        let Some(idx) = line.find("Table \"") else {
+            continue;
+        };
+        let rest = &line[idx + 7..];
+        let Some(end_quote) = rest.find('"') else {
+            continue;
+        };
+        let name = rest[..end_quote].trim();
+        if name.is_empty() || name.to_uppercase().starts_with("RDB$") {
+            continue;
+        }
+        let is_full = line.to_uppercase().contains("FULL SCAN");
+        if let Some(existing) = out.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            existing.1 |= is_full;
+        } else if out.len() < 8 {
+            out.push((name.to_string(), is_full));
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn fetch_firebird_execution_plan(
+    _dll_path: &Path,
+    _cfg: &ResolvedConnectionConfig,
+    _sql: &str,
+) -> Option<String> {
+    None
+}
 
 fn resolve_charset(name: Option<&str>) -> Charset {
     match name.unwrap_or("UTF8").to_uppercase().as_str() {

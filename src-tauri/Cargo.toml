@@ -1,6 +1,6 @@
 [package]
 name = "multidatabase-studio"
-version = "1.0.1"
+version = "1.0.2"
 description = "Conector Universal de Banco de Dados (Firebird 3+, PostgreSQL, MySQL/MariaDB, SQL Server)"
 authors = ["MultiDatabase Team"]
 edition = "2021"

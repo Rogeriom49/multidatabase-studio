@@ -9,14 +9,14 @@ pub fn inspect_plan(engine: EngineKind, plan_text: &str) -> Vec<SqlDiagnostic> {
 
     match engine {
         EngineKind::Firebird => {
-            if upper.contains(" NATURAL") {
+            if upper.contains(" NATURAL") || upper.contains("FULL SCAN") {
                 diags.push(SqlDiagnostic {
                     severity: DiagnosticSeverity::Warning,
                     category: DiagnosticCategory::Performance,
                     code: "PERF_FB_PLAN_NATURAL".into(),
                     line: None,
                     column: None,
-                    message: "Plano de execução Firebird usa 'NATURAL' (leitura sequencial completa da tabela).".into(),
+                    message: "Plano de execução Firebird usa 'NATURAL / Full Scan' (leitura sequencial completa da tabela).".into(),
                     suggestion: Some("Avalie criar índices nas colunas utilizadas no WHERE, JOIN ou ORDER BY.".into()),
                     source: "database".into(),
                 });
